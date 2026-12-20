@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.env
+# Agent outputs and your private business profile stay local by default
+runs/
+context/business-profile.md

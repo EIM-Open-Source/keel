@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "business-agents"
+version = "0.1.0"
+description = "Skill-driven AI agents (blogging, events, ...) that get business work done with Claude."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+    "anthropic>=2.23",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+business-agents = "business_agents.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/business_agents"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

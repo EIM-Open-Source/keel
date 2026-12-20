@@ -1,0 +1,121 @@
+# Business Agents
+
+Open-source AI agents that actually get business work done — a **Blogging Agent**, an
+**Event Agent**, and a top-level **Business Orchestrator** that decides which one to use.
+
+Each agent is written as a set of **Claude skills** (plain markdown), so you can use them two ways:
+
+1. **Inside Claude Code / Claude.ai** — the skills in `skills/` load automatically in this
+   repo (via `.claude/skills`). Just ask: *"Help me write a blog post about our new onboarding
+   process"* or *"Plan a virtual workshop for March"*.
+2. **As a Python program** — `business-agents run blog-agent` walks through every stage with
+   Claude via the API, saves each step to disk, and stops for your review between stages.
+
+The markdown is the single source of truth: improve a stage file once and both ways get better.
+
+## The agents
+
+```
+                 ┌─────────────────────────┐
+  "Plan our      │  Business Orchestrator  │  understands the goal, picks specialists,
+   launch event" │  skills/business-…      │  writes their briefs, connects outputs
+                 └───────────┬─────────────┘
+              ┌──────────────┴──────────────┐
+   ┌──────────▼──────────┐       ┌──────────▼──────────┐
+   │     Blog Agent      │       │     Event Agent     │     … more agents
+   │ clarity → outline → │       │ concept → logistics │     (newsletter, sales,
+   │ draft → edit → SEO →│       │ → program/speakers →│      social, hiring, …)
+   │ media → publish →   │       │ listing → emails →  │
+   │ promote             │       │ promote → publish   │
+   └─────────────────────┘       └─────────────────────┘
+```
+
+| Agent | Stages | Ends with |
+|---|---|---|
+| `blog-agent` | **Clarity** (what are customers asking, what are we working on, which topic) → **Outline** (tone, structure, sections, CTA) → **Draft** → **Edit** → **SEO** → **Media** (images + short video script) → **Publish** (platform-ready JSON) → **Promote** (social, email, 14-day plan) | `publish-package.json` + `<slug>.md` |
+| `event-agent` | **Concept** (goal, audience, virtual / in-person / hybrid) → **Logistics** (date, time zone, venue, capacity, budget) → **Program** (itinerary, run-of-show, speakers) → **Listing** (event page) → **Emails** (invite, reminders, speakers, follow-ups) → **Promote** → **Publish** (Luma-ready listing + checklists) | `event-listing.json` |
+
+Every stage ends with **Open questions** — decisions only the business owner can make — and
+the agents never invent facts, quotes, stats or confirmed speakers.
+
+## Quick start (Python)
+
+```bash
+git clone <this repo> && cd business-agents
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+ant auth login            # or: export ANTHROPIC_API_KEY=...
+cp context/business-profile.example.md context/business-profile.md   # fill it in!
+
+business-agents list
+business-agents run blog-agent --brief "Customers keep asking how long onboarding takes"
+business-agents run event-agent --brief "Virtual workshop on AI for accountants, late March"
+business-agents chat      # talk to the orchestrator; it delegates to the right agent
+```
+
+At every stage you can **approve**, **revise** (type feedback or answers to the open
+questions), or **stop**. You can also edit the saved markdown file directly before approving.
+
+```bash
+business-agents run blog-agent --resume runs/blog-agent/20261220-...   # pick up where you left off
+business-agents run blog-agent --resume <dir> --only seo               # redo one stage
+business-agents run blog-agent --brief "..." --auto                    # no checkpoints
+business-agents publish-event runs/event-agent/<dir> --platform dry-run
+```
+
+Outputs land in `runs/<agent>/<timestamp>-<title>/` — one markdown file per stage.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | — | or use `ant auth login` |
+| `BUSINESS_AGENTS_MODEL` | `claude-opus-5-5` | any Claude model id |
+| `BUSINESS_AGENTS_EFFORT` | `high` | `low` … `max`; lower = faster/cheaper |
+| `BUSINESS_AGENTS_FALLBACKS` | `default` | server-side refusal fallbacks; `off` to disable |
+| `BUSINESS_AGENTS_RUNS_DIR` | `./runs` | where outputs go |
+| `LUMA_API_KEY` | — | for the (stub) Luma publisher |
+
+## Repository layout
+
+```
+skills/                       ← Claude skills: the brains of every agent
+  business-orchestrator/      top-level router
+  blog-agent/  SKILL.md + stages/01-clarity.md … 08-promote.md
+  event-agent/ SKILL.md + stages/01-concept.md … 07-publish.md
+.claude/skills → ../skills    so Claude Code picks the skills up in this repo
+templates/agent/              copy this to make a new agent
+context/business-profile.example.md   your voice, audience, offers (read by every agent)
+src/business_agents/
+  skills.py        loads SKILL.md + stages from disk
+  pipeline.py      runs stages, checkpoints, revisions, resume
+  orchestrator.py  top-level agent (Claude tool use → specialist agents)
+  llm.py           Claude API wrapper (streaming, adaptive thinking, fallbacks)
+  review.py        console / auto-approve reviewers
+  workspace.py     run folders on disk
+  agents/          optional Python hooks per agent (validate & export JSON)
+  integrations/    publishers: dry-run, Luma (stub)
+  cli.py
+tests/             run without an API key (fake LLM)
+```
+
+## Add a new agent
+
+1. `cp -r templates/agent skills/newsletter-agent`
+2. Set `name: newsletter-agent` in `SKILL.md`, write the role, list the stages under `agent.stages`.
+3. Write one `stages/NN-<name>.md` per stage (frontmatter `name`, `title`, `output`).
+4. Done: `business-agents list` shows it, the orchestrator can delegate to it, and Claude Code can use it as a skill.
+5. Optional: add Python hooks in `src/business_agents/agents/` for validation or publishing.
+
+## Status / roadmap
+
+- [x] Blog and event agents, orchestrator, CLI, resumable runs
+- [ ] Luma publisher (stub — needs endpoint and fields from Luma's API docs)
+- [ ] CMS publishers (WordPress, Webflow, Ghost)
+- [ ] Image/video generation hooks (e.g. Canva) for the media stage
+- [ ] More agents: newsletter, social, webinar follow-up, case study, sales one-pager
+
+## License
+
+MIT

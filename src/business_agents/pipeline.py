@@ -1,0 +1,113 @@
+"""Run an agent skill stage by stage, with review checkpoints and resumable state."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .agents import hooks_for
+from .config import Settings
+from .llm import LLM
+from .review import AutoApprove, Reviewer
+from .skills import AgentSkill, Stage
+from .workspace import RunWorkspace
+
+MAX_REVISIONS = 5
+
+
+@dataclass
+class RunResult:
+    agent: str
+    workspace: RunWorkspace
+    completed: list[str] = field(default_factory=list)
+    stopped_at: str | None = None
+
+    @property
+    def finished(self) -> bool:
+        return self.stopped_at is None
+
+    def summary(self) -> str:
+        status = "finished" if self.finished else f"stopped at stage '{self.stopped_at}'"
+        return f"{self.agent} {status}. Completed: {', '.join(self.completed) or 'none'}. Files: {self.workspace.path}"
+
+
+class AgentRunner:
+    def __init__(
+        self,
+        agent: AgentSkill,
+        llm: LLM,
+        settings: Settings,
+        reviewer: Reviewer | None = None,
+    ):
+        self.agent = agent
+        self.llm = llm
+        self.settings = settings
+        self.reviewer = reviewer or AutoApprove()
+        self.hooks = hooks_for(agent.name)
+
+    # ------------------------------------------------------------------ prompts
+    def system_prompt(self) -> str:
+        parts = [self.agent.instructions]
+        profile = self.settings.business_profile()
+        if profile:
+            parts.append("# Business profile\n\n" + profile)
+        parts.append(
+            "# How you are being run\n\n"
+            "You are executing ONE stage at a time. Do only the current stage, using the brief and the "
+            "approved outputs of earlier stages. Output the stage deliverable in Markdown, nothing else."
+        )
+        return "\n\n".join(parts)
+
+    def stage_prompt(self, stage: Stage, ws: RunWorkspace, previous_attempt: str | None, feedback: str) -> str:
+        parts = ["# Brief\n\n" + (ws.load_brief() or "(no brief provided)")]
+        earlier = [s for s in self.agent.stages if s.index < stage.index]
+        if earlier:
+            parts.append("# Approved work from earlier stages")
+            for s in earlier:
+                content = ws.load(s.output)
+                if content:
+                    parts.append(f"## Stage {s.index}: {s.title}\n\n{content}")
+        parts.append(f"# Current stage {stage.index}/{len(self.agent.stages)}: {stage.title}\n\n{stage.instructions}")
+        if previous_attempt is not None:
+            parts.append(
+                "# Revision requested\n\nYour previous attempt at this stage:\n\n"
+                f"<previous_attempt>\n{previous_attempt}\n</previous_attempt>\n\n"
+                f"Feedback from the business owner:\n\n<feedback>\n{feedback}\n</feedback>\n\n"
+                "Produce the complete revised deliverable for this stage."
+            )
+        return "\n\n".join(parts)
+
+    # ------------------------------------------------------------------ running
+    def run(self, ws: RunWorkspace, start_at: str | None = None, only: str | None = None) -> RunResult:
+        result = RunResult(agent=self.agent.name, workspace=ws)
+        stages = self.agent.stages
+        if only:
+            stages = [self.agent.stage(only)]
+        elif start_at:
+            first = self.agent.stage(start_at).index
+            stages = [s for s in stages if s.index >= first]
+
+        for stage in stages:
+            if ws.is_approved(stage.name) and not (only or start_at == stage.name):
+                result.completed.append(stage.name)  # resume: already done
+                continue
+            if not self._run_stage(stage, ws):
+                result.stopped_at = stage.name
+                return result
+            result.completed.append(stage.name)
+        return result
+
+    def _run_stage(self, stage: Stage, ws: RunWorkspace) -> bool:
+        previous, feedback = None, ""
+        for _ in range(MAX_REVISIONS + 1):
+            output = self.llm.complete(self.system_prompt(), self.stage_prompt(stage, ws, previous, feedback))
+            path = ws.save(stage.output, output)
+            decision = self.reviewer.review(stage, output, str(path)) if stage.checkpoint else None
+            if decision is None or decision.action == "approve":
+                # The reviewer may have edited the file by hand; hooks see the final version.
+                self.hooks.after_stage(stage, ws.load(stage.output) or output, ws)
+                ws.mark_approved(stage.name)
+                return True
+            if decision.action == "stop":
+                return False
+            previous, feedback = ws.load(stage.output) or output, decision.feedback
+        return False
