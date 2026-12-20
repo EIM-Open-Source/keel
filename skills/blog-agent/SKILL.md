@@ -78,7 +78,7 @@ or gives feedback (apply the feedback and re-present).
 Read the stage file for the current stage before doing it. If `context/business-profile.md`
 exists in the project, read it first: it holds the business's voice, audience and offers.
 
-If the **business-agents** MCP tools are available (Claude Desktop or Claude Code with this
+If the **keel** MCP tools are available (Claude Desktop or Claude Code with this
 project's MCP server), use them so the run is saved and visible in the local UI:
 `start_run` (agent `blog-agent`) → for each stage `save_stage_output`, then `approve_stage` once
 the owner approves, or `request_revision` with their feedback. Resume earlier work with

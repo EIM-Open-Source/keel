@@ -4,13 +4,13 @@
   context/, data/.
 * **App mode** (the Mac app and the Claude Desktop extension): each user gets a folder of
   their own, seeded on first run from the bundled defaults:
-    macOS    ~/Library/Application Support/Business Agents
-    Windows  %APPDATA%\\Business Agents
-    Linux    ~/.local/share/business-agents
+    macOS    ~/Library/Application Support/Keel
+    Windows  %APPDATA%\\Keel
+    Linux    ~/.local/share/keel
   The Mac app and the extension use the same folder, so they share agents and runs.
 
-App mode is on when running as a frozen app (PyInstaller) or BUSINESS_AGENTS_APP_MODE=1.
-BUSINESS_AGENTS_HOME overrides the folder in either mode.
+App mode is on when running as a frozen app (PyInstaller) or KEEL_APP_MODE=1.
+KEEL_HOME overrides the folder in either mode.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import shutil
 import sys
 from pathlib import Path
 
-APP_NAME = "Business Agents"
+APP_NAME = "Keel"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -31,30 +31,44 @@ def is_frozen() -> bool:
 
 
 def app_mode() -> bool:
-    return is_frozen() or os.environ.get("BUSINESS_AGENTS_APP_MODE") == "1"
+    return is_frozen() or os.environ.get("KEEL_APP_MODE") == "1"
+
+
+LEGACY_APP_NAME = "Business Agents"  # the project's name before Keel
+
+
+def _user_data_dir(name: str, linux_name: str) -> Path:
+    system = platform.system()
+    if system == "Darwin":
+        return Path.home() / "Library" / "Application Support" / name
+    if system == "Windows":
+        return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / name
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / linux_name
 
 
 def user_data_dir() -> Path:
-    system = platform.system()
-    if system == "Darwin":
-        return Path.home() / "Library" / "Application Support" / APP_NAME
-    if system == "Windows":
-        return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / APP_NAME
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "business-agents"
+    folder = _user_data_dir(APP_NAME, "keel")
+    legacy = _user_data_dir(LEGACY_APP_NAME, "business-agents")
+    if not folder.exists() and legacy.is_dir():
+        try:  # first run after the rename: move the user's agents, runs and memory across
+            legacy.rename(folder)
+        except OSError:
+            return legacy
+    return folder
 
 
 def resources_dir() -> Path:
     """Where the bundled default skills/templates/context ship."""
-    if os.environ.get("BUSINESS_AGENTS_RESOURCES"):
-        return Path(os.environ["BUSINESS_AGENTS_RESOURCES"]).expanduser()
+    if os.environ.get("KEEL_RESOURCES"):
+        return Path(os.environ["KEEL_RESOURCES"]).expanduser()
     if is_frozen():
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     return REPO_ROOT
 
 
 def home() -> Path:
-    if os.environ.get("BUSINESS_AGENTS_HOME"):
-        return Path(os.environ["BUSINESS_AGENTS_HOME"]).expanduser().resolve()
+    if os.environ.get("KEEL_HOME"):
+        return Path(os.environ["KEEL_HOME"]).expanduser().resolve()
     return user_data_dir() if app_mode() else REPO_ROOT
 
 
@@ -86,9 +100,25 @@ def seed_home(target: Path | None = None, resources: Path | None = None) -> list
     return added
 
 
+def database_file(base: Path | None = None) -> Path:
+    """The default SQLite file (renamed from business-agents.db, which is moved if found)."""
+    data = (base or home()) / "data"
+    db = data / "keel.db"
+    legacy = data / "business-agents.db"
+    if not db.exists() and legacy.exists():
+        for suffix in ("", "-wal", "-shm"):
+            old = legacy.with_name(legacy.name + suffix)
+            if old.exists():
+                try:
+                    old.rename(db.with_name(db.name + suffix))
+                except OSError:
+                    return legacy
+    return db
+
+
 def public_url() -> str:
     """Set on a cloud server (deploy/): the HTTPS address people reach the dashboard and MCP at."""
-    return os.environ.get("BUSINESS_AGENTS_PUBLIC_URL", "").rstrip("/")
+    return os.environ.get("KEEL_PUBLIC_URL", "").rstrip("/")
 
 
 def server_mode() -> bool:

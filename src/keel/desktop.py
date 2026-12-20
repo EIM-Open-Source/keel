@@ -13,7 +13,8 @@ from pathlib import Path
 from . import paths
 from .config import Settings
 
-SERVER_NAME = "business-agents"
+SERVER_NAME = "keel"
+LEGACY_SERVER_NAMES = ("business-agents",)  # what this project was called before Keel
 
 
 def config_path() -> Path:
@@ -37,13 +38,13 @@ def server_entry(settings: Settings | None = None) -> dict:
     settings = settings or Settings()
     return {
         "command": sys.executable,
-        "args": ["-m", "business_agents.mcp_server"],
+        "args": ["-m", "keel.mcp_server"],
         "env": {
-            "BUSINESS_AGENTS_DATABASE_URL": settings.database_url,
-            "BUSINESS_AGENTS_SKILLS_DIR": str(settings.skills_dir),
-            "BUSINESS_AGENTS_CONTEXT_DIR": str(settings.context_dir),
-            "BUSINESS_AGENTS_RUNS_DIR": str(settings.runs_dir),
-            "BUSINESS_AGENTS_PACKS_DIR": str(settings.packs_dir),
+            "KEEL_DATABASE_URL": settings.database_url,
+            "KEEL_SKILLS_DIR": str(settings.skills_dir),
+            "KEEL_CONTEXT_DIR": str(settings.context_dir),
+            "KEEL_RUNS_DIR": str(settings.runs_dir),
+            "KEEL_PACKS_DIR": str(settings.packs_dir),
         },
     }
 
@@ -64,10 +65,10 @@ def codex_snippet(settings: Settings | None = None) -> str:
 
 
 def extension_installed() -> bool:
-    """True if the Business Agents Claude Desktop extension (.mcpb) looks installed."""
+    """True if the Keel Claude Desktop extension (.mcpb) looks installed."""
     folder = config_path().parent / "Claude Extensions"
     try:
-        return any("business-agents" in p.name for p in folder.iterdir() if p.is_dir())
+        return any(n in p.name for p in folder.iterdir() if p.is_dir() for n in (SERVER_NAME, *LEGACY_SERVER_NAMES))
     except OSError:
         return False
 
@@ -96,7 +97,10 @@ def install(settings: Settings | None = None, path: Path | None = None) -> tuple
             raise ValueError(f"{path} is not valid JSON ({exc}); fix or remove it, then try again") from exc
         backup = path.with_name(f"{path.name}.{datetime.now():%Y%m%d-%H%M%S}.bak")
         shutil.copy2(path, backup)
-    config.setdefault("mcpServers", {})[SERVER_NAME] = server_entry(settings)
+    servers = config.setdefault("mcpServers", {})
+    for old in LEGACY_SERVER_NAMES:  # the pre-rename entry points at code that no longer exists
+        servers.pop(old, None)
+    servers[SERVER_NAME] = server_entry(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return path, backup

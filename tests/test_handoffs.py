@@ -2,8 +2,8 @@
 
 import pytest
 
-from business_agents.handoffs import extract_handoffs, extract_profile
-from business_agents.service import AgentService, ServiceError
+from keel.handoffs import extract_handoffs, extract_profile
+from keel.service import AgentService, ServiceError
 
 REPORT = """# Clarity report
 

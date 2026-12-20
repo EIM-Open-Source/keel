@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build "Business Agents.app" and wrap it in a drag-to-Applications DMG.
+# Build "Keel.app" and wrap it in a drag-to-Applications DMG.
 #   packaging/macos/build_dmg.sh            (run on a Mac, from the repo root, inside the venv)
 # Optional signing/notarization (set these to produce an app that opens without warnings):
 #   MACOS_SIGN_IDENTITY="Developer ID Application: Your Org (TEAMID)"
@@ -7,14 +7,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-APP="Business Agents"
+APP="Keel"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
 ARCH=$(uname -m)
-DMG="dist/business-agents-${VERSION}-macos-${ARCH}.dmg"
+DMG="dist/keel-${VERSION}-macos-${ARCH}.dmg"
 
 [[ "$(uname)" == "Darwin" ]] || { echo "The DMG can only be built on macOS."; exit 1; }
 
-python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/macos/business_agents.spec
+python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/macos/keel.spec
 
 if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   echo "Signing with $MACOS_SIGN_IDENTITY"
@@ -26,7 +26,7 @@ fi
 
 # Smoke test: the bundled executable must answer an MCP initialize request.
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
-  | BUSINESS_AGENTS_HOME="$(mktemp -d)" "dist/$APP.app/Contents/MacOS/$APP" mcp 2>/dev/null | head -1 | grep -q '"serverInfo"' \
+  | KEEL_HOME="$(mktemp -d)" "dist/$APP.app/Contents/MacOS/$APP" mcp 2>/dev/null | head -1 | grep -q '"serverInfo"' \
   && echo "✓ MCP smoke test passed" || { echo "✗ MCP smoke test failed"; exit 1; }
 
 STAGE=$(mktemp -d)

@@ -7,7 +7,7 @@ memory, while their files stay in (and are versioned by) their own repository.
 
 ```
 open source (this repo)              private (the agency's repo)
-business-agents/                     acme-agents/
+keel/                     acme-agents/
   skills/  ← built-in agents           agent-pack.yaml
   packs/   ← installed packs ────────►  skills/
     acme-agents/ (clone or link)          acme-linkedin-agent/
@@ -18,7 +18,7 @@ business-agents/                     acme-agents/
 
 `packs/` is git-ignored here, so a proprietary pack can never be committed to the open-source
 repository by accident. In the Mac app and the extension, packs live in the per-user folder
-(`~/Library/Application Support/Business Agents/packs` on macOS).
+(`~/Library/Application Support/Keel/packs` on macOS).
 
 ## Layout
 
@@ -53,21 +53,21 @@ Agent Builder's instructions in `skills/agent-builder/SKILL.md`): `SKILL.md` fro
 **Names must be unique across everything installed.** Prefix agents with the pack or agency
 name (`acme-linkedin-agent`). If two sources define the same agent name, the first one wins
 (local agents first, then packs in alphabetical order) and the clash is reported on the
-Packs page and by `business-agents pack list`.
+Packs page and by `keel pack list`.
 
 ## Using packs
 
 | | Command line | Dashboard | Claude |
 |---|---|---|---|
-| Install from git | `business-agents pack add git@github.com:acme/acme-agents.git` | Packs → Add pack | "Add the agent pack at …" (`add_pack`) |
-| Link a working copy | `business-agents pack add ~/Code/acme-agents` | Packs → Add pack | `add_pack` with the folder |
-| Create a new pack | `business-agents pack new ~/Code/acme-agents --name acme-agents` | Packs → Create a new pack | `new_pack` |
-| Get updates | `business-agents pack update` | Pull updates | `update_pack` |
-| Share changes | `business-agents pack sync acme-agents -m "…"` | Commit & push | `sync_pack` (only when you ask) |
-| Uninstall | `business-agents pack remove acme-agents` | Remove | — |
+| Install from git | `keel pack add git@github.com:acme/acme-agents.git` | Packs → Add pack | "Add the agent pack at …" (`add_pack`) |
+| Link a working copy | `keel pack add ~/Code/acme-agents` | Packs → Add pack | `add_pack` with the folder |
+| Create a new pack | `keel pack new ~/Code/acme-agents --name acme-agents` | Packs → Create a new pack | `new_pack` |
+| Get updates | `keel pack update` | Pull updates | `update_pack` |
+| Share changes | `keel pack sync acme-agents -m "…"` | Commit & push | `sync_pack` (only when you ask) |
+| Uninstall | `keel pack remove acme-agents` | Remove | — |
 
 - **Private repositories** work for anyone whose computer can already `git clone` them (SSH key
-  or GitHub login). Business Agents never stores git credentials; git runs non-interactively, so
+  or GitHub login). Keel never stores git credentials; git runs non-interactively, so
   a missing login shows an error instead of a password prompt.
 - **Clone vs. link.** A git URL is cloned into `packs/`. A folder is *linked*, so edits made in
   the dashboard or by the Agent Builder go straight into that working copy — the usual setup for

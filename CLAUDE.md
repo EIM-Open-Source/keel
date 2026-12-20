@@ -1,15 +1,15 @@
-# Business Agents — notes for Claude
+# Keel — notes for Claude
 
 - `skills/` is the source of truth for agent behaviour. Each agent = `SKILL.md` (frontmatter
   `name` matching the folder, `description`, and `agent.stages` list) + `stages/NN-<stage>.md`
   (frontmatter `name`, `title`, `output`, `checkpoint`). Python loads these files; don't
   duplicate prompt text in Python.
 - When acting as an agent here, follow its SKILL.md: one stage at a time, save each stage with
-  the business-agents MCP tools (`start_run`, `save_stage_output`, `approve_stage`), stop for
+  the keel MCP tools (`start_run`, `save_stage_output`, `approve_stage`), stop for
   review after each stage, never invent facts.
 - Run state lives in the database via `store.py` (SQLite default, Postgres optional). Keep all
   SQL in `store.py` and make it work on both; the MCP server must never print to stdout.
-- `make ui` serves `src/business_agents/web/` (stdlib only, localhost only); keep it dependency-free.
+- `make ui` serves `src/keel/web/` (stdlib only, localhost only); keep it dependency-free.
 - Read `context/business-profile.md` (if it exists) before doing any agent work.
 - Never publish to an external platform (event platforms, CMSs, social) without the user's
   explicit approval of the final content.
@@ -27,7 +27,7 @@
 - Agents come from several sources: use `settings.skill_sources()` / `discover_agents(...)`,
   not `settings.skills_dir` alone, when listing agents.
 - Cloud servers (`deploy/`): Caddy does HTTPS, the dashboard password and the MCP token; the
-  Python servers stay on 127.0.0.1. `BUSINESS_AGENTS_PUBLIC_URL` turns on server mode: anything
+  Python servers stay on 127.0.0.1. `KEEL_PUBLIC_URL` turns on server mode: anything
   that touches the local machine (Claude Desktop config, opening browsers, ~/Downloads) must call
   `_local_only` in `web/server.py`. Deploy scripts must keep working on macOS's bash 3.2 and
   pass `shellcheck -S warning` (tests/test_deploy.py checks).

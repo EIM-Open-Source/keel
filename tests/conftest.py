@@ -3,14 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from business_agents.config import Settings
+from keel.config import Settings
 
 REPO = Path(__file__).resolve().parents[1]
 SKILLS = REPO / "skills"
 
 # Store tests also run against Postgres when this is set, e.g.
-# BUSINESS_AGENTS_TEST_PG_URL=postgresql+psycopg://agents:agents@localhost:5432/business_agents
-PG_URL = os.environ.get("BUSINESS_AGENTS_TEST_PG_URL")
+# KEEL_TEST_PG_URL=postgresql+psycopg://agents:agents@localhost:5432/keel
+PG_URL = os.environ.get("KEEL_TEST_PG_URL")
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def settings(tmp_path):
 
 
 def _reset_pg(url: str) -> None:
-    from business_agents.store import Store, metadata
+    from keel.store import Store, metadata
 
     store = Store(url)
     metadata.drop_all(store.engine)

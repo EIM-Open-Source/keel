@@ -1,7 +1,7 @@
 """Local web UI: browse agents and their Claude skills, edit them, and view run outputs.
 
 Standard library only. Binds to 127.0.0.1 and has no login, so it is meant for your own
-machine. Start it with ``business-agents ui`` or ``make ui``.
+machine. Start it with ``keel ui`` or ``make ui``.
 """
 
 from __future__ import annotations
@@ -314,7 +314,7 @@ class Api:
         base = paths.public_url()
         if not base:
             return {}
-        token = os.environ.get("BUSINESS_AGENTS_MCP_TOKEN", "")
+        token = os.environ.get("KEEL_MCP_TOKEN", "")
         return {
             "public_url": base,
             "mcp_url": f"{base}/mcp",
@@ -324,7 +324,7 @@ class Api:
 
     def _local_only(self, what: str) -> None:
         if paths.server_mode():
-            raise ApiError(f"{what} only works when Business Agents runs on your own computer.", HTTPStatus.FORBIDDEN)
+            raise ApiError(f"{what} only works when Keel runs on your own computer.", HTTPStatus.FORBIDDEN)
 
     def app_info(self) -> dict:
         exe = Path(sys.executable).resolve()
@@ -358,7 +358,7 @@ class Api:
 
         self._local_only("Connecting Claude Desktop automatically")
         if desktop.extension_installed():
-            return {"connected": True, "note": "The Business Agents extension is already installed in Claude Desktop."}
+            return {"connected": True, "note": "The Keel extension is already installed in Claude Desktop."}
         try:
             path, backup = desktop.install(self.settings)
         except ValueError as exc:
@@ -561,7 +561,7 @@ def start_server(settings: Settings | None = None, host: str = "127.0.0.1", port
         httpd = ThreadingHTTPServer((host, 0), handler)
     httpd.daemon_threads = True
     httpd.quiet = True  # type: ignore[attr-defined]
-    threading.Thread(target=httpd.serve_forever, name="business-agents-ui", daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, name="keel-ui", daemon=True).start()
     return httpd, f"http://localhost:{httpd.server_address[1]}"
 
 
@@ -569,7 +569,7 @@ def serve(settings: Settings | None = None, host: str = "127.0.0.1", port: int =
     settings = settings or Settings()
     httpd = ThreadingHTTPServer((host, port), make_handler(Api(settings)))
     url = f"http://localhost:{port}"
-    print(f"Business Agents UI running at {url}  (Ctrl-C to stop)")
+    print(f"Keel UI running at {url}  (Ctrl-C to stop)")
     store = settings.store()
     print(f"Skills:   {settings.skills_dir}\nDatabase: {store.backend} ({store.engine.url.render_as_string(hide_password=True)})")
     if open_browser:

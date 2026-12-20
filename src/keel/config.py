@@ -23,31 +23,31 @@ class Settings:
     """Configuration shared by every agent.
 
     Environment variables (all optional):
-      BUSINESS_AGENTS_MODEL       Claude model id (default: claude-opus-5-5)
-      BUSINESS_AGENTS_EFFORT      low | medium | high | xhigh | max (default: high)
-      BUSINESS_AGENTS_FALLBACKS   "default" to enable server-side refusal fallbacks, "off" to disable
-      BUSINESS_AGENTS_HOME        base folder for everything below (default: the repo checkout, or
+      KEEL_MODEL       Claude model id (default: claude-opus-5-5)
+      KEEL_EFFORT      low | medium | high | xhigh | max (default: high)
+      KEEL_FALLBACKS   "default" to enable server-side refusal fallbacks, "off" to disable
+      KEEL_HOME        base folder for everything below (default: the repo checkout, or
                                   the per-user app folder in the Mac app / extension; see paths.py)
-      BUSINESS_AGENTS_SKILLS_DIR  where SKILL.md folders live (default: <home>/skills)
-      BUSINESS_AGENTS_DATABASE_URL where state is kept (default: SQLite file <home>/data/business-agents.db;
-                                   Postgres: postgresql+psycopg://user:pass@localhost:5432/business_agents)
-      BUSINESS_AGENTS_RUNS_DIR    where `business-agents export` writes markdown copies
+      KEEL_SKILLS_DIR  where SKILL.md folders live (default: <home>/skills)
+      KEEL_DATABASE_URL where state is kept (default: SQLite file <home>/data/keel.db;
+                                   Postgres: postgresql+psycopg://user:pass@localhost:5432/keel)
+      KEEL_RUNS_DIR    where `keel export` writes markdown copies
                                   (default: ./runs, or <home>/exports in app mode)
-      BUSINESS_AGENTS_CONTEXT_DIR business context, e.g. business-profile.md (default: <home>/context)
-      BUSINESS_AGENTS_PACKS_DIR   installed agent packs (default: <home>/packs; see packs.py)
+      KEEL_CONTEXT_DIR business context, e.g. business-profile.md (default: <home>/context)
+      KEEL_PACKS_DIR   installed agent packs (default: <home>/packs; see packs.py)
     """
 
-    model: str = field(default_factory=lambda: os.environ.get("BUSINESS_AGENTS_MODEL", "claude-opus-5-5"))
-    effort: str = field(default_factory=lambda: os.environ.get("BUSINESS_AGENTS_EFFORT", "high"))
-    fallbacks: str = field(default_factory=lambda: os.environ.get("BUSINESS_AGENTS_FALLBACKS", "default"))
+    model: str = field(default_factory=lambda: os.environ.get("KEEL_MODEL", "claude-opus-5-5"))
+    effort: str = field(default_factory=lambda: os.environ.get("KEEL_EFFORT", "high"))
+    fallbacks: str = field(default_factory=lambda: os.environ.get("KEEL_FALLBACKS", "default"))
     max_tokens: int = 64000
-    skills_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_SKILLS_DIR", paths.home() / "skills"))
-    runs_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_RUNS_DIR", _default_runs_dir()))
-    context_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_CONTEXT_DIR", paths.home() / "context"))
-    packs_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_PACKS_DIR", paths.home() / "packs"))
+    skills_dir: Path = field(default_factory=lambda: _env_path("KEEL_SKILLS_DIR", paths.home() / "skills"))
+    runs_dir: Path = field(default_factory=lambda: _env_path("KEEL_RUNS_DIR", _default_runs_dir()))
+    context_dir: Path = field(default_factory=lambda: _env_path("KEEL_CONTEXT_DIR", paths.home() / "context"))
+    packs_dir: Path = field(default_factory=lambda: _env_path("KEEL_PACKS_DIR", paths.home() / "packs"))
     database_url: str = field(
-        default_factory=lambda: os.environ.get("BUSINESS_AGENTS_DATABASE_URL")
-        or f"sqlite:///{paths.home() / 'data' / 'business-agents.db'}"
+        default_factory=lambda: os.environ.get("KEEL_DATABASE_URL")
+        or f"sqlite:///{paths.database_file()}"
     )
     _store: object = field(default=None, repr=False, compare=False)
 

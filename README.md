@@ -1,8 +1,12 @@
-# Business Agents
+# Keel
 
 **Connect the AI tools you already use to an agent system you own.**
 
-Business Agents is an open-source **agentic operating structure**: a layer that runs on your
+*A keel is the structure under a boat that keeps it steady and on course. Keel does that for
+your AI tools. (This project used to be called Business Agents; old installs carry over
+automatically.)*
+
+Keel is an open-source **agentic operating structure**: a layer that runs on your
 laptop or on your own cloud server and holds everything your AI tools need to do real work for
 your business. That means the agents and their step-by-step playbooks, your business profile,
 work in progress, what each agent has learned, and who is handing what to whom.
@@ -72,7 +76,7 @@ without the server:
 1. **Inside Claude Code / Claude.ai**: the skills in `skills/` load automatically in this
    repo (via `.claude/skills`). Just ask: *"Help me write a blog post about our new onboarding
    process"* or *"Plan a virtual workshop for March"*.
-2. **As a Python program**: `business-agents run blog-agent` walks through every stage with
+2. **As a Python program**: `keel run blog-agent` walks through every stage with
    Claude via the API, saves each step to disk, and stops for your review between stages.
 
 The markdown is the single source of truth: improve a stage file once and every way of using it gets better.
@@ -107,7 +111,7 @@ The markdown is the single source of truth: improve a stage file once and every 
 
 Each agent works on its own **run** (usually its own Claude conversation), so several can be in
 progress at once. They report back through **the board** (dashboard → Board, or ask Claude
-*"What's on my business agents board?"*):
+*"What's on my Keel board?"*):
 
 - **Hand-offs.** When an approved stage contains a ```` ```handoffs ```` block (a JSON list of
   `{agent, title, brief, why}`), each item lands on the board as *proposed* work for that agent,
@@ -137,9 +141,9 @@ runs, board and memory:
 |---|---|
 | Claude Desktop | `make install-desktop`, the Mac app's Connect button, or the `.mcpb` extension |
 | Claude Code | `.mcp.json` in this folder (already set up) |
-| OpenAI Codex | add the `[mcp_servers.business-agents]` block from the dashboard's **Connect** page to `~/.codex/config.toml` |
+| OpenAI Codex | add the `[mcp_servers.keel]` block from the dashboard's **Connect** page to `~/.codex/config.toml` |
 | Cursor, VS Code, Windsurf, … | the same JSON entry as Claude Desktop, in that tool's MCP settings |
-| Tools that connect to a URL | `business-agents mcp --http` → `http://127.0.0.1:8766/mcp` (this computer only) |
+| Tools that connect to a URL | `keel mcp --http` → `http://127.0.0.1:8766/mcp` (this computer only) |
 | ChatGPT | needs an internet-reachable server with sign-in — not built yet (see roadmap) |
 
 Other tools don't load Claude skills, but the server hands them each agent's instructions
@@ -151,7 +155,7 @@ Ask Claude *"Help me build a new agent"* and the **Agent Builder** interviews yo
 agent and installs it. Agents you don't want in this open-source repo — an agency's proprietary
 method, say — live in an **agent pack**: a separate (private) git repository with an
 `agent-pack.yaml` and a `skills/` folder in the same format. Install one with
-`business-agents pack add <git-url>` (or Packs → Add pack in the dashboard); its agents appear
+`keel pack add <git-url>` (or Packs → Add pack in the dashboard); its agents appear
 next to the built-in ones. Installed packs live in the git-ignored `packs/` folder, cloning uses
 your own git login (so private repos just work), and runs and memory stay local. Full spec:
 [docs/agent-packs.md](docs/agent-packs.md).
@@ -189,17 +193,17 @@ installing both would give Claude the same tools twice.
 
 | | **Mac app** (`.dmg`) | **Claude Desktop extension** (`.mcpb`) |
 |---|---|---|
-| Install | Open the DMG, drag **Business Agents** to **Applications**, open it | Double-click the file (or drag it onto Claude Desktop → Settings → Extensions) and click Install |
+| Install | Open the DMG, drag **Keel** to **Applications**, open it | Double-click the file (or drag it onto Claude Desktop → Settings → Extensions) and click Install |
 | Connect Claude | Click **Connect to Claude Desktop** in the app, then **Restart Claude Desktop** | Nothing — it is already connected |
-| Dashboard | Built into the app window (**Open in browser ↗** if you prefer) | Ask Claude to *"open the business agents dashboard"* |
+| Dashboard | Built into the app window (**Open in browser ↗** if you prefer) | Ask Claude to *"open the Keel dashboard"* |
 | Platforms | macOS 12+, Apple silicon | macOS, Windows, Linux (Claude Desktop installs Python for it) |
 
-Then, in Claude Desktop: *"Use my business agents to write a blog post answering the question
+Then, in Claude Desktop: *"Use Keel to write a blog post answering the question
 customers ask us most."* The first time, Claude can interview you and save your business profile.
 
 Your agents, profile and runs live in one folder, which updates never overwrite:
-`~/Library/Application Support/Business Agents` (macOS), `%APPDATA%\Business Agents` (Windows),
-`~/.local/share/business-agents` (Linux).
+`~/Library/Application Support/Keel` (macOS), `%APPDATA%\Keel` (Windows),
+`~/.local/share/keel` (Linux).
 
 > **Unsigned builds:** until the project has an Apple Developer ID, macOS will warn that the app
 > is from an unidentified developer. Right-click the app → **Open** → **Open** the first time
@@ -209,13 +213,13 @@ Your agents, profile and runs live in one folder, which updates never overwrite:
 ### Building the packages yourself
 
 ```bash
-make mcpb    # dist/business-agents-<version>.mcpb   (needs Node.js for the mcpb packer)
-make dmg     # dist/business-agents-<version>-macos-arm64.dmg   (on a Mac)
+make mcpb    # dist/keel-<version>.mcpb   (needs Node.js for the mcpb packer)
+make dmg     # dist/keel-<version>-macos-arm64.dmg   (on a Mac)
 make app-dev # run the app from source (native window with pywebview, otherwise your browser)
 ```
 
 The app is one program with two modes: double-clicked it shows the dashboard; started as
-`Business Agents mcp` (which is what Claude Desktop runs after you click Connect) it is the
+`Keel mcp` (which is what Claude Desktop runs after you click Connect) it is the
 MCP server. Pushing a tag like `v0.2.0` builds both packages in CI and attaches them to a release.
 
 ## Run it on your own cloud server
@@ -235,14 +239,14 @@ custom domains, private packs, backups and security notes: [deploy/README.md](de
 ## Quick start (developers)
 
 ```bash
-git clone <this repo> && cd business-agents
+git clone https://github.com/EIM-Open-Source/business-agents.git keel && cd keel
 make setup            # venv + dependencies + context/business-profile.md + .env
 make install-desktop  # connect the agents to Claude Desktop (then quit & reopen it)
 make ui               # http://localhost:8765 — see agents, edit skills, watch runs
 ```
 
-In Claude Desktop, click **+** → **business-agents** → *Blogging Agent*, *Event Agent* or
-*Business Orchestrator*, or just ask *"Use my business agents to plan a workshop in March."*
+In Claude Desktop, click **+** → **keel** → *Blogging Agent*, *Event Agent* or
+*Business Orchestrator*, or just ask *"Use Keel to plan a workshop in March."*
 Claude does the writing (no API key needed); every draft, revision and approval is saved
 in your local database and shows up in the UI.
 
@@ -256,18 +260,18 @@ make help         # all targets
 ```
 
 Prefer plain Python? `python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"`,
-then use the `business-agents` command directly (`business-agents list`, `run`, `chat`).
+then use the `keel` command directly (`keel list`, `run`, `chat`).
 
 At every stage you can **approve**, **revise** (type feedback or answers to the open
 questions), or **stop**. You can also edit the saved markdown file directly before approving.
 
 ```bash
-business-agents runs                                   # list runs (from any source)
-business-agents run blog-agent --resume 12             # pick up run #12 where you left off
-business-agents run blog-agent --resume 12 --only seo  # redo one stage
-business-agents run blog-agent --brief "..." --auto    # no checkpoints
-business-agents export 12                              # write run #12 as markdown files to runs/
-business-agents publish-event 7 --platform dry-run
+keel runs                                   # list runs (from any source)
+keel run blog-agent --resume 12             # pick up run #12 where you left off
+keel run blog-agent --resume 12 --only seo  # redo one stage
+keel run blog-agent --brief "..." --auto    # no checkpoints
+keel export 12                              # write run #12 as markdown files to runs/
+keel publish-event 7 --platform dry-run
 ```
 
 ## Local UI
@@ -288,7 +292,7 @@ Use `make ui PORT=9000` for another port.
 ## Using the agents in Claude Desktop
 
 ```
- Claude Desktop ──(MCP, stdio)──► business-agents MCP server ──► database ◄── local UI (make ui)
+ Claude Desktop ──(MCP, stdio)──► keel MCP server ──► database ◄── local UI (make ui)
       │                              │                         (SQLite or      ▲
       └─ does the thinking/writing   └─ serves skills/ stages,  Postgres)      └─ you watch & edit
                                         stores drafts/approvals
@@ -317,7 +321,7 @@ log — goes through one storage layer (`store.py`, SQLAlchemy), so the database
 |---|---|---|
 | Setup | nothing — a file in `data/` | Docker: `make db-up` |
 | Best for | one person on one computer (the giveaway default) | a team sharing state, or a future hosted version |
-| Switch | `make db-down` | `make db-up` (sets `BUSINESS_AGENTS_DATABASE_URL` in `.env`) |
+| Switch | `make db-down` | `make db-up` (sets `KEEL_DATABASE_URL` in `.env`) |
 
 After switching, run `make install-desktop` again so Claude Desktop uses the same database.
 Data isn't copied between them. The skills themselves stay as markdown files in `skills/`
@@ -328,11 +332,11 @@ Data isn't copied between them. The skills themselves stay as markdown files in 
 | Variable | Default | |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | or use `ant auth login` |
-| `BUSINESS_AGENTS_MODEL` | `claude-opus-5-5` | any Claude model id |
-| `BUSINESS_AGENTS_EFFORT` | `high` | `low` … `max`; lower = faster/cheaper |
-| `BUSINESS_AGENTS_FALLBACKS` | `default` | server-side refusal fallbacks; `off` to disable |
-| `BUSINESS_AGENTS_DATABASE_URL` | SQLite file in `data/` | e.g. `postgresql+psycopg://agents:agents@localhost:5432/business_agents` |
-| `BUSINESS_AGENTS_RUNS_DIR` | `./runs` | where `export` writes markdown copies |
+| `KEEL_MODEL` | `claude-opus-5-5` | any Claude model id |
+| `KEEL_EFFORT` | `high` | `low` … `max`; lower = faster/cheaper |
+| `KEEL_FALLBACKS` | `default` | server-side refusal fallbacks; `off` to disable |
+| `KEEL_DATABASE_URL` | SQLite file in `data/` | e.g. `postgresql+psycopg://agents:agents@localhost:5432/keel` |
+| `KEEL_RUNS_DIR` | `./runs` | where `export` writes markdown copies |
 | `LUMA_API_KEY` | — | for the (stub) Luma publisher |
 
 ## Repository layout
@@ -345,7 +349,7 @@ skills/                       ← Claude skills: the brains of every agent
 .claude/skills → ../skills    so Claude Code picks the skills up in this repo
 templates/agent/              copy this to make a new agent
 context/business-profile.example.md   your voice, audience, offers (read by every agent)
-src/business_agents/
+src/keel/
   skills.py        loads SKILL.md + stages from disk
   pipeline.py      runs stages, checkpoints, revisions, resume
   orchestrator.py  top-level agent (Claude tool use → specialist agents)
@@ -364,7 +368,7 @@ deploy/            cloud server scripts: install.sh (any Ubuntu VM), aws.sh, gcp
 docker-compose.yml optional Postgres (make db-up)
 .mcp.json          MCP server config for Claude Code
 tests/             run without an API key (fake LLM); store tests also run on Postgres
-                   when BUSINESS_AGENTS_TEST_PG_URL is set
+                   when KEEL_TEST_PG_URL is set
 Makefile           setup, test, and run shortcuts (`make help`)
 ```
 
@@ -373,8 +377,8 @@ Makefile           setup, test, and run shortcuts (`make help`)
 1. `cp -r templates/agent skills/newsletter-agent`
 2. Set `name: newsletter-agent` in `SKILL.md`, write the role, list the stages under `agent.stages`.
 3. Write one `stages/NN-<name>.md` per stage (frontmatter `name`, `title`, `output`).
-4. Done: `business-agents list` shows it, the orchestrator can delegate to it, and Claude Code can use it as a skill.
-5. Optional: add Python hooks in `src/business_agents/agents/` for validation or publishing.
+4. Done: `keel list` shows it, the orchestrator can delegate to it, and Claude Code can use it as a skill.
+5. Optional: add Python hooks in `src/keel/agents/` for validation or publishing.
 
 ## Status / roadmap
 

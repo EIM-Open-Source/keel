@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from business_agents.web.server import Api, ApiError, make_handler, package_skill_zip
+from keel.web.server import Api, ApiError, make_handler, package_skill_zip
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -78,7 +78,7 @@ def test_http_server_serves_ui_and_blocks_foreign_hosts(api):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_port}"
     try:
-        assert b"Business Agents" in urllib.request.urlopen(base + "/").read()
+        assert b"Keel" in urllib.request.urlopen(base + "/").read()
         skills = json.load(urllib.request.urlopen(base + "/api/skills"))
         assert any(s["name"] == "event-agent" for s in skills["skills"])
         req = urllib.request.Request(base + "/api/skills", headers={"Host": "evil.example"})

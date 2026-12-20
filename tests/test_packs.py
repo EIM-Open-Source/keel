@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from business_agents.config import Settings
-from business_agents.service import AgentService, ServiceError
-from business_agents.web.server import Api, ApiError
+from keel.config import Settings
+from keel.service import AgentService, ServiceError
+from keel.web.server import Api, ApiError
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 

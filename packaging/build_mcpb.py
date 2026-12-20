@@ -1,4 +1,4 @@
-"""Build the Claude Desktop extension: dist/business-agents-<version>.mcpb
+"""Build the Claude Desktop extension: dist/keel-<version>.mcpb
 
     python packaging/build_mcpb.py            # stage + pack (needs Node for `npx @anthropic-ai/mcpb`)
     python packaging/build_mcpb.py --stage-only
@@ -66,8 +66,8 @@ def version() -> str:
 def manifest(ver: str) -> dict:
     return {
         "manifest_version": "0.4",
-        "name": "business-agents",
-        "display_name": "Business Agents",
+        "name": "keel",
+        "display_name": "Keel",
         "version": ver,
         "description": "Blogging and event-planning agents that work stage by stage with your approval.",
         "long_description": (
@@ -106,7 +106,7 @@ def manifest(ver: str) -> dict:
 def pyproject(ver: str) -> str:
     deps = ",\n".join(f'    "{d}"' for d in RUNTIME_DEPS)
     return (
-        '[project]\nname = "business-agents-extension"\n'
+        '[project]\nname = "keel-extension"\n'
         f'version = "{ver}"\nrequires-python = ">=3.11"\ndependencies = [\n{deps},\n]\n'
     )
 
@@ -117,7 +117,7 @@ def stage(out: Path) -> Path:
         shutil.rmtree(out)
     (out / "src").mkdir(parents=True)
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
-    shutil.copytree(ROOT / "src" / "business_agents", out / "src" / "business_agents", ignore=ignore)
+    shutil.copytree(ROOT / "src" / "keel", out / "src" / "keel", ignore=ignore)
     shutil.copy2(HERE / "mcpb" / "server.py", out / "src" / "server.py")
     shutil.copy2(HERE / "mcpb" / ".mcpbignore", out / ".mcpbignore")
     res = out / "resources"
@@ -146,7 +146,7 @@ def main() -> int:
     if not shutil.which("npx"):
         print("Node.js (npx) is needed to pack the .mcpb: https://nodejs.org", file=sys.stderr)
         return 1
-    target = Path(args.out) / f"business-agents-{version()}.mcpb"
+    target = Path(args.out) / f"keel-{version()}.mcpb"
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["npx", "-y", MCPB_CLI, "validate", str(staged / "manifest.json")], check=True)
     subprocess.run(["npx", "-y", MCPB_CLI, "pack", str(staged), str(target)], check=True)

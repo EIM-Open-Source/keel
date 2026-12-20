@@ -1,4 +1,4 @@
-// Business Agents UI — no framework, no build step.
+// Keel UI — no framework, no build step.
 "use strict";
 
 const state = { skills: [], info: {}, dirty: false, setup: null };
@@ -259,7 +259,7 @@ async function viewRuns(runId) {
   const { runs, backend } = await api("/api/runs");
   if (!runs.length) {
     $("#main").innerHTML = `<h1>Runs</h1><div class="empty" style="margin-top:16px">No runs yet.<br><br>
-      In Claude Desktop, pick an agent from the <strong>+</strong> menu under <em>business-agents</em> (see <a href="#/desktop">setup</a>),
+      In Claude Desktop, pick an agent from the <strong>+</strong> menu under <em>keel</em> (see <a href="#/desktop">setup</a>),
       or in a terminal run <code>make blog BRIEF="..."</code>.<br>Runs appear here as soon as the first stage is saved.</div>`;
     return;
   }
@@ -338,22 +338,22 @@ async function openRunDoc(run, name, version, mode = "preview") {
 
 function viewServerConnect(info) {
   const secret = (v) => `<span class="secret" data-v="${esc(v)}">••••••••••••</span> <button class="btn small" onclick="revealSecret(this)">Show</button>`;
-  const codex = `[mcp_servers.business-agents]\nurl = "${info.mcp_url}"\nbearer_token_env_var = "BUSINESS_AGENTS_TOKEN"`;
-  const json = JSON.stringify({ mcpServers: { "business-agents": { url: info.mcp_url, headers: { Authorization: "Bearer <token>" } } } }, null, 2);
+  const codex = `[mcp_servers.keel]\nurl = "${info.mcp_url}"\nbearer_token_env_var = "KEEL_TOKEN"`;
+  const json = JSON.stringify({ mcpServers: { "keel": { url: info.mcp_url, headers: { Authorization: "Bearer <token>" } } } }, null, 2);
   const dl = state.skills.map((s) => dlLink(s.name, `⬇ ${esc(s.name)}.zip`, "btn small")).join(" ");
   $("#main").innerHTML = `
     <h1>Connect AI tools to this server</h1>
-    <p class="muted" style="max-width:840px">This Business Agents server runs at <code>${esc(info.public_url)}</code>. Every tool you connect shares the same agents, runs, board and memory.
-      The token is like a password: anyone with it can use and change your agents. To change it, run <code>sudo business-agents-rotate-token</code> on the server.</p>
+    <p class="muted" style="max-width:840px">This Keel server runs at <code>${esc(info.public_url)}</code>. Every tool you connect shares the same agents, runs, board and memory.
+      The token is like a password: anyone with it can use and change your agents. To change it, run <code>sudo keel-rotate-token</code> on the server.</p>
     <div class="option"><h3>Token</h3><p>${secret(info.mcp_token)}</p></div>
     <div class="option"><h3>Claude Desktop / claude.ai <span class="tag">easiest</span></h3>
       <ol><li>Open <strong>Settings → Connectors → Add custom connector</strong>.</li>
-        <li>Name it <em>Business Agents</em> and paste this URL (it contains the token, so keep it private): <p>${secret(info.connector_url)}</p></li>
-        <li>Start a new chat and say <em>“What's on my business agents board?”</em> — see <a href="#/talk">Talk to agents</a>.</li></ol>
+        <li>Name it <em>Keel</em> and paste this URL (it contains the token, so keep it private): <p>${secret(info.connector_url)}</p></li>
+        <li>Start a new chat and say <em>“What's on my Keel board?”</em> — see <a href="#/talk">Talk to agents</a>.</li></ol>
       <p class="muted small">The connector is used from Anthropic's servers, so this works anywhere you use Claude, including the web and mobile apps.</p></div>
     <div class="option"><h3>Claude Code</h3>
-      <pre class="cmd">claude mcp add --transport http business-agents ${esc(info.mcp_url)} --header "Authorization: Bearer $BUSINESS_AGENTS_TOKEN"</pre></div>
-    <div class="option"><h3>OpenAI Codex</h3><p>Add to <code>~/.codex/config.toml</code> and set <code>BUSINESS_AGENTS_TOKEN</code> in your shell:</p><pre class="cmd">${esc(codex)}</pre></div>
+      <pre class="cmd">claude mcp add --transport http keel ${esc(info.mcp_url)} --header "Authorization: Bearer $KEEL_TOKEN"</pre></div>
+    <div class="option"><h3>OpenAI Codex</h3><p>Add to <code>~/.codex/config.toml</code> and set <code>KEEL_TOKEN</code> in your shell:</p><pre class="cmd">${esc(codex)}</pre></div>
     <div class="option"><h3>Cursor, VS Code and other MCP clients</h3><pre class="cmd">${esc(json)}</pre>
       <p class="muted small">Tools that only accept a URL can use the private connector URL above instead.</p></div>
     <div class="option"><h3>ChatGPT</h3><p>Where your ChatGPT plan allows custom MCP connectors (developer mode), add one with the private connector URL above. ChatGPT's support changes often; check its current settings.</p></div>
@@ -381,14 +381,14 @@ async function viewDesktop() {
       ${info.installed || info.extension_installed ? `<span class="tag" style="background:var(--blue-soft);color:var(--blue)">✓ ${info.extension_installed ? "extension installed" : "connected in config"}</span>` : ""}</h3>
       <ol>
         ${info.app_mode
-          ? `<li>${connectButton(info)} It adds <code>business-agents</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).</li>
+          ? `<li>${connectButton(info)} It adds <code>keel</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).</li>
              <li><strong>Quit and reopen Claude Desktop.</strong> ${info.can_restart_claude ? `<button class="btn small" onclick="restartClaude()">Restart Claude Desktop for me</button>` : ""}</li>`
           : `<li>In a terminal, in this folder, run:<pre class="cmd">make install-desktop</pre>
-          It adds <code>business-agents</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).
-          Or install the one-click extension: <code>make mcpb</code> and double-click <code>dist/business-agents.mcpb</code>.</li>
+          It adds <code>keel</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).
+          Or install the one-click extension: <code>make mcpb</code> and double-click <code>dist/keel.mcpb</code>.</li>
         <li><strong>Quit and reopen Claude Desktop.</strong></li>`}
-        <li>Start a chat, click <strong>+</strong> and pick <em>business-agents → Blogging Agent / Event Agent / Business Orchestrator</em>, or just ask:
-          <em>“Use my business agents to plan a virtual workshop for accountants in March.”</em></li>
+        <li>Start a chat, click <strong>+</strong> and pick <em>keel → Blogging Agent / Event Agent / Business Orchestrator</em>, or just ask:
+          <em>“Use Keel to plan a virtual workshop for accountants in March.”</em></li>
         <li>Claude works one stage at a time and asks for your approval. Keep this page open on <a href="#/runs">Runs</a> to watch it fill in; edit any draft here and Claude will see the new version.</li>
       </ol>
       <details><summary class="muted">Prefer to edit the config yourself? Add this under <code>mcpServers</code></summary><pre class="cmd">${esc(info.snippet)}</pre></details>
@@ -410,7 +410,7 @@ async function viewDesktop() {
         <li><strong>OpenAI Codex</strong> (CLI / IDE extension) — add this to <code>~/.codex/config.toml</code>:<pre class="cmd">${esc(info.codex_snippet)}</pre></li>
         <li><strong>Cursor, VS Code, Windsurf and other MCP clients</strong> — add the same entry as Claude Desktop (JSON below) to that tool's MCP settings.
           <details><summary class="muted">Show JSON</summary><pre class="cmd">${esc(info.snippet)}</pre></details></li>
-        <li><strong>Tools that connect to a URL</strong> — ${info.app_mode ? "from a developer checkout, run" : "run"} <code>business-agents mcp --http</code> and point them at <code>http://127.0.0.1:8766/mcp</code> (this computer only).</li>
+        <li><strong>Tools that connect to a URL</strong> — ${info.app_mode ? "from a developer checkout, run" : "run"} <code>keel mcp --http</code> and point them at <code>http://127.0.0.1:8766/mcp</code> (this computer only).</li>
         <li><strong>ChatGPT</strong> — ChatGPT connects to MCP servers on the internet, not on your computer, so it needs a hosted version of these agents with a login. That's a separate step we haven't built yet.</li>
       </ul>
       <p class="muted small">Other tools don't load the Claude skills on their own, but the server gives them each agent's instructions and stages, so they follow the same steps. How well they do depends on the model.</p>
@@ -447,14 +447,14 @@ async function viewTalk() {
   highlightNav("talk");
   const o = orchestrator();
   const phrases = [
-    ["Start", "Use my <agent> to …  ·  or pick it from the + menu → business-agents"],
+    ["Start", "Use my <agent> to …  ·  or pick it from the + menu → keel"],
     ["Approve a step", "Looks good, approve it."],
     ["Change something", "Make the tone warmer and cut the second section."],
     ["Pause and resume", "Let's stop here.  →  later: Continue my blog post about VAT."],
-    ["See everything", "What's on my business agents board?"],
+    ["See everything", "What's on my Keel board?"],
     ["Teach it", "Remember that we never use the word 'leverage'."],
     ["Forget", "Forget what you know about Sam Lee."],
-    ["Watch along", "Open the business agents dashboard."],
+    ["Watch along", "Open the Keel dashboard."],
   ];
   $("#main").innerHTML = `
     <h1>Talk to your agents</h1>
@@ -588,7 +588,7 @@ async function viewBoard() {
       <h4>${esc(h.title)}</h4>
       ${h.why ? `<p class="muted small">${esc(h.why)}</p>` : ""}
       <details><summary class="small muted">Brief</summary><div class="small">${markdown(h.brief)}</div></details>
-      <div class="try small"><q>Start hand-off #${h.id} with my business agents.</q><button class="btn small" onclick="copyText(this)">Copy</button></div>
+      <div class="try small"><q>Start hand-off #${h.id} in Keel.</q><button class="btn small" onclick="copyText(this)">Copy</button></div>
       <button class="btn small" onclick="dismissHandoff(${h.id})">Dismiss</button>
     </div>`;
   const col = (name, hint, items, render, empty) => `
@@ -597,7 +597,7 @@ async function viewBoard() {
   $("#main").innerHTML = `
     <div style="display:flex;align-items:baseline;gap:12px"><h1>Board</h1>
       <button class="btn small" style="margin-left:auto" onclick="route()">↻ Refresh</button></div>
-    <p class="muted" style="max-width:820px">Every agent works on its own run and reports here. Ask Claude <em>“What's on my business agents board?”</em> and the orchestrator picks up from this.</p>
+    <p class="muted" style="max-width:820px">Every agent works on its own run and reports here. Ask Claude <em>“What's on my Keel board?”</em> and the orchestrator picks up from this.</p>
     ${b.suggestions.length ? `<div class="suggest">${b.suggestions.map((x) => `<div>💡 ${esc(x)}</div>`).join("")}</div>` : ""}
     <div class="board">
       ${col("Waiting on you", "Drafts to approve or give feedback on in Claude", b.waiting_on_owner, runCard, "Nothing to review")}
@@ -665,12 +665,12 @@ async function viewWelcome() {
       <div><h3>${title}</h3>${body}</div></div>`;
   const prompt = (t) => `<div class="try"><q>${esc(t)}</q><button class="btn small" onclick="copyText(this)">Copy</button></div>`;
   $("#main").innerHTML = `
-    <h1>Welcome to Business Agents</h1>
+    <h1>Welcome to Keel</h1>
     <p class="muted" style="max-width:760px">Specialist AI agents for your business — a blogging agent, an event agent and a coordinator —
       that run inside <strong>Claude</strong>. Three steps and you're going. ${s.server_mode
         ? "Everything is stored on your own server, and only people with the password or token can reach it."
         : `Everything stays on this computer${s.app_mode ? ` in <code>${esc(s.home)}</code>` : ""}.`}</p>
-    ${s.app_location_ok ? "" : `<p class="warn">Move <strong>Business Agents</strong> into your <strong>Applications</strong> folder first, then open it from there — Claude Desktop needs to find it in the same place every time.</p>`}
+    ${s.app_location_ok ? "" : `<p class="warn">Move <strong>Keel</strong> into your <strong>Applications</strong> folder first, then open it from there — Claude Desktop needs to find it in the same place every time.</p>`}
     <div class="steps">
       ${step(s.profile_filled, 1, "Tell the agents about your business",
         `<p class="muted">Your customers, offers and tone of voice. Every agent reads this, so posts and events sound like you.</p>
@@ -684,11 +684,11 @@ async function viewWelcome() {
          <p class="muted small">${s.server_mode ? "Works with Claude on the web, desktop and phone, Claude Code, Codex and Cursor." : "After connecting, quit and reopen Claude Desktop once."}</p>`)}
       ${step(s.runs > 0, 3, "Ask Claude for something",
         `<p class="muted">In a new Claude chat, try one of these. Claude works one stage at a time and asks for your OK; watch progress on the <a href="#/board">Board</a>. More prompts for every agent: <a href="#/talk">Talk to your agents</a>.</p>
-         ${prompt("Use my business agents: run the clarity interview with me.")}
+         ${prompt("Use Keel: run the clarity interview with me.")}
          ${prompt("Let's do my daily check-in.")}
-         ${prompt("Use my business agents to write a blog post answering the question customers ask us most.")}
-         ${prompt("Use my business agents to plan a free 45-minute webinar for new customers next month.")}
-         ${prompt("What's on my business agents board?")}`)}
+         ${prompt("Use Keel to write a blog post answering the question customers ask us most.")}
+         ${prompt("Use Keel to plan a free 45-minute webinar for new customers next month.")}
+         ${prompt("What's on my Keel board?")}`)}
     </div>
     <p class="muted small" style="margin-top:28px">${s.agents} agents ready · ${s.runs} runs so far · <a href="#/">browse and edit the agents</a></p>`;
 }

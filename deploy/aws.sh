@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Business Agents on an AWS EC2 virtual machine (Ubuntu 24.04, t3.small ≈ $15/month).
+# Keel on an AWS EC2 virtual machine (Ubuntu 24.04, t3.small ≈ $15/month).
 #
 #   bash deploy/aws.sh up          # needs the aws CLI, logged in (aws configure / aws sso login)
 #   bash deploy/aws.sh credentials
@@ -51,8 +51,8 @@ up() {
     sg=$(aws ec2 describe-security-groups --filters "Name=group-name,Values=$NAME" --query 'SecurityGroups[0].GroupId' --output text | grep -v None || true)
   fi
   if [[ $DRY_RUN == 1 || -z $sg ]]; then
-    [[ $DRY_RUN != 1 ]] || run aws ec2 create-security-group --group-name "$NAME" --description "Business Agents"
-    [[ $DRY_RUN == 1 ]] || sg=$(aws ec2 create-security-group --group-name "$NAME" --description "Business Agents" --query GroupId --output text)
+    [[ $DRY_RUN != 1 ]] || run aws ec2 create-security-group --group-name "$NAME" --description "Keel"
+    [[ $DRY_RUN == 1 ]] || sg=$(aws ec2 create-security-group --group-name "$NAME" --description "Keel" --query GroupId --output text)
     run aws ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$SSH_CIDR" >/dev/null
     run aws ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 80 --cidr 0.0.0.0/0 >/dev/null
     run aws ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 443 --cidr 0.0.0.0/0 >/dev/null
@@ -116,7 +116,7 @@ case ${1:-} in
   down) down ;;
   info) id=$(instance_id); [[ -n $id ]] || die "No server called $NAME."; echo "$id $(public_ip "$id") ($AWS_REGION)" ;;
   ssh) exec ssh "$(target)" ;;
-  credentials) ssh "$(target)" sudo business-agents-credentials ;;
-  update) ssh "$(target)" sudo business-agents-update ;;
+  credentials) ssh "$(target)" sudo keel-credentials ;;
+  update) ssh "$(target)" sudo keel-update ;;
   *) usage ;;
 esac

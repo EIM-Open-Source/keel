@@ -28,7 +28,7 @@ Rules:
 - Each stage: a one-sentence goal, interview questions if it is an interview stage, a
   numbered "Produce" list, and "End with **Open questions**".
 - SKILL.md body: role, principles (including "never invent facts" and "never publish without
-  approval"), the workflow table, and how to use the business-agents tools.
+  approval"), the workflow table, and how to use the keel tools.
 - Put the owner's method, checklists and examples into `reference/` and `examples/` files
   verbatim, and point to them from SKILL.md and the relevant stages.
 

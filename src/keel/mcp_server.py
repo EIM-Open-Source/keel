@@ -4,8 +4,8 @@ Claude gets tools to list the agents, load each stage's instructions, save what 
 record approvals and revisions, and read past runs. Everything is stored in the same
 database the local UI shows, so you can watch a run fill in at http://localhost:8765.
 
-Run with ``business-agents mcp`` (stdio). Claude Desktop starts it for you once it is in
-claude_desktop_config.json — see ``business-agents install-desktop``.
+Run with ``keel mcp`` (stdio). Claude Desktop starts it for you once it is in
+claude_desktop_config.json — see ``keel install-desktop``.
 
 Never print to stdout in this process: stdout carries the MCP protocol.
 """
@@ -23,7 +23,7 @@ from .config import Settings
 from .service import AgentService, ServiceError
 
 INSTRUCTIONS = """\
-Business Agents: specialist agents (blogging, events, ...) defined as staged workflows.
+Keel: specialist agents (blogging, events, ...) defined as staged workflows.
 
 How to run an agent:
 1. If unsure which agent fits, call list_agents (or get_orchestrator_guide for multi-agent goals).
@@ -78,7 +78,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     service = AgentService(settings, source="mcp")
     dashboard: dict = {}
     dashboard_lock = threading.Lock()
-    server = MCPServer(name="business-agents", title="Business Agents", instructions=INSTRUCTIONS, version="0.1.0")
+    server = MCPServer(name="keel", title="Keel", instructions=INSTRUCTIONS, version="0.1.0")
 
     # ------------------------------------------------------------------ discovery
     @server.tool()
@@ -338,7 +338,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
 
     @server.tool()
     def open_dashboard(page: str = "") -> dict:
-        """Open the Business Agents dashboard in the owner's browser (runs, agents, skill editor).
+        """Open the Keel dashboard in the owner's browser (runs, agents, skill editor).
 
         Args:
             page: Optional page: "runs", "runs/<run_id>", or "" for the agent overview.
@@ -364,7 +364,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
                    description="Describe a goal; Claude picks the right agent(s) and runs them with you.")
     def orchestrator_prompt(goal: str) -> str:
         return (
-            f"My goal: {goal}\n\nUse the business-agents tools. First call get_orchestrator_guide and list_agents, "
+            f"My goal: {goal}\n\nUse the keel tools. First call get_orchestrator_guide and list_agents, "
             "decide which agent(s) fit, confirm the plan with me in one or two sentences, then start_run and work "
             "through each stage with my review."
         )
@@ -376,7 +376,7 @@ def _add_agent_prompt(server: MCPServer, agent: dict) -> None:
     def prompt(brief: str) -> str:
         return (
             f"Run the {agent['title']} ({agent['name']}) with me.\n\nMy brief: {brief}\n\n"
-            f"Use the business-agents tools: call start_run with agent=\"{agent['name']}\", then do one stage at a time, "
+            f"Use the keel tools: call start_run with agent=\"{agent['name']}\", then do one stage at a time, "
             "save each with save_stage_output, and wait for my approval or feedback before moving on."
         )
 

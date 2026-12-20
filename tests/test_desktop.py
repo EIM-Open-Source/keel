@@ -1,6 +1,6 @@
 import json
 
-from business_agents import desktop
+from keel import desktop
 
 
 def test_install_adds_server_and_keeps_others(settings, tmp_path):
@@ -9,10 +9,10 @@ def test_install_adds_server_and_keeps_others(settings, tmp_path):
     path, backup = desktop.install(settings, config)
     data = json.loads(path.read_text())
     assert data["theme"] == "dark" and "other" in data["mcpServers"]
-    entry = data["mcpServers"]["business-agents"]
-    assert entry["args"] == ["-m", "business_agents.mcp_server"]
-    assert entry["env"]["BUSINESS_AGENTS_DATABASE_URL"] == settings.database_url
-    assert backup.exists() and "business-agents" not in backup.read_text()
+    entry = data["mcpServers"]["keel"]
+    assert entry["args"] == ["-m", "keel.mcp_server"]
+    assert entry["env"]["KEEL_DATABASE_URL"] == settings.database_url
+    assert backup.exists() and "keel" not in backup.read_text()
     assert desktop.is_installed(config)
 
 

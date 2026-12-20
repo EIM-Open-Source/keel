@@ -1,9 +1,9 @@
 import json
 
-from business_agents.pipeline import AgentRunner
-from business_agents.review import Decision
-from business_agents.skills import discover_agents
-from business_agents.workspace import RunWorkspace
+from keel.pipeline import AgentRunner
+from keel.review import Decision
+from keel.skills import discover_agents
+from keel.workspace import RunWorkspace
 
 from conftest import SKILLS
 

@@ -2,7 +2,7 @@
 # Shared helpers for aws.sh, gcp.sh and digitalocean.sh. Not run directly.
 set -euo pipefail
 
-NAME=${NAME:-business-agents}
+NAME=${NAME:-keel}
 REPO_URL=${REPO_URL:-https://github.com/EIM-Open-Source/business-agents.git}
 BRANCH=${BRANCH:-main}
 DOMAIN=${DOMAIN:-}
@@ -41,26 +41,26 @@ ssh_public_key_file() {
 user_data() {
   cat <<SCRIPT
 #!/bin/bash
-# Business Agents first boot. Log: /var/log/business-agents-install.log
-exec > >(tee -a /var/log/business-agents-install.log) 2>&1
-STATUS=/var/log/business-agents-install.status
-# Some clouds run this on every boot: install once, then use business-agents-update.
-[ -f /etc/business-agents/credentials.txt ] && exit 0
+# Keel first boot. Log: /var/log/keel-install.log
+exec > >(tee -a /var/log/keel-install.log) 2>&1
+STATUS=/var/log/keel-install.status
+# Some clouds run this on every boot: install once, then use keel-update.
+[ -f /etc/keel/credentials.txt ] && exit 0
 echo installing > \$STATUS
 trap 'echo failed > '\$STATUS ERR
 set -euo pipefail
 apt-get update -q && apt-get install -y -q git
-rm -rf /tmp/business-agents-src
-git clone -q --depth 1 --branch $(printf '%q' "$BRANCH") $(printf '%q' "$REPO_URL") /tmp/business-agents-src
+rm -rf /tmp/keel-src
+git clone -q --depth 1 --branch $(printf '%q' "$BRANCH") $(printf '%q' "$REPO_URL") /tmp/keel-src
 REPO_URL=$(printf '%q' "$REPO_URL") BRANCH=$(printf '%q' "$BRANCH") DOMAIN=$(printf '%q' "$DOMAIN") ACME_EMAIL=$(printf '%q' "$ACME_EMAIL") \\
-  bash /tmp/business-agents-src/deploy/install.sh
+  bash /tmp/keel-src/deploy/install.sh
 echo done > \$STATUS
 SCRIPT
 }
 
 user_data_file() {
   local f
-  f=$(mktemp "${TMPDIR:-/tmp}/business-agents-user-data.XXXXXX")
+  f=$(mktemp "${TMPDIR:-/tmp}/keel-user-data.XXXXXX")
   user_data > "$f"
   echo "$f"
 }
@@ -73,34 +73,34 @@ finish() {
     say "(dry run) would wait for the install over ssh $target and print the credentials"
     return
   fi
-  say "Waiting for the server to install Business Agents (usually 3-6 minutes)..."
+  say "Waiting for the server to install Keel (usually 3-6 minutes)..."
 
   for _ in $(seq 1 90); do
     local status
     status=$(ssh "$@" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -o BatchMode=yes "$target" \
-         'cat /var/log/business-agents-install.status 2>/dev/null' 2>/dev/null || true)
+         'cat /var/log/keel-install.status 2>/dev/null' 2>/dev/null || true)
     if [[ $status == "done" ]]; then
       echo
-      ssh "$@" -o BatchMode=yes "$target" 'sudo cat /etc/business-agents/credentials.txt'
+      ssh "$@" -o BatchMode=yes "$target" 'sudo cat /etc/keel/credentials.txt'
       echo
       say "Credentials are saved on the server. Show them again with: $0 credentials"
       return
     fi
     if [[ $status == failed ]]; then
-      die "The install failed. See the log: ssh $target sudo tail -50 /var/log/business-agents-install.log"
+      die "The install failed. See the log: ssh $target sudo tail -50 /var/log/keel-install.log"
     fi
     printf '.' >&2
     sleep 10
   done
   echo >&2
-  die "Still installing after 15 minutes. Check: ssh $target sudo tail -f /var/log/business-agents-install.log"
+  die "Still installing after 15 minutes. Check: ssh $target sudo tail -f /var/log/keel-install.log"
 }
 
 usage() {
   cat >&2 <<USAGE
 Usage: $0 <command>
 
-  up           Create the server and install Business Agents (takes ~5 minutes)
+  up           Create the server and install Keel (takes ~5 minutes)
   credentials  Show the dashboard password, MCP token and connector URL
   ssh          Open a shell on the server
   update       Update the server to the latest code

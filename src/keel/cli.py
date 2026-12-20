@@ -1,4 +1,4 @@
-"""Command line: `business-agents list | run | runs | chat | ui | mcp | install-desktop | ...`."""
+"""Command line: `keel list | run | runs | chat | ui | mcp | install-desktop | ...`."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def cmd_run(settings: Settings, args) -> int:
         try:
             ws = RunWorkspace(store, args.resume)
         except KeyError:
-            print(f"No run #{args.resume}. See: business-agents runs", file=sys.stderr)
+            print(f"No run #{args.resume}. See: keel runs", file=sys.stderr)
             return 2
     else:
         brief = Path(args.brief_file).read_text(encoding="utf-8") if args.brief_file else args.brief
@@ -51,7 +51,7 @@ def cmd_run(settings: Settings, args) -> int:
     result = AgentRunner(agent, ClaudeLLM(settings), settings, reviewer).run(ws, start_at=args.from_stage, only=args.only)
     print("\n" + result.summary())
     if not result.finished:
-        print(f"Resume with: business-agents run {agent.name} --resume {ws.run_id}")
+        print(f"Resume with: keel run {agent.name} --resume {ws.run_id}")
     return 0
 
 
@@ -100,7 +100,7 @@ def cmd_install_desktop(settings: Settings, args) -> int:
     print(f"✅ Added '{desktop.SERVER_NAME}' to {path}")
     if backup:
         print(f"   Previous config backed up to {backup}")
-    print("   Quit and reopen Claude Desktop, then look for 'business-agents' in the tools (🔨) / '+' menu.")
+    print("   Quit and reopen Claude Desktop, then look for 'keel' in the tools (🔨) / '+' menu.")
     return 0
 
 
@@ -179,7 +179,7 @@ def cmd_pack(settings: Settings, args) -> int:
                 for a in p["agents"]:
                     print(f"      · {a}")
             if not info["packs"]:
-                print("  (none) — add one with: business-agents pack add <git-url-or-folder>")
+                print("  (none) — add one with: keel pack add <git-url-or-folder>")
             for problem in info["problems"]:
                 print(f"  ⚠️ {problem}")
         elif args.pack_cmd == "add":
@@ -198,7 +198,7 @@ def cmd_pack(settings: Settings, args) -> int:
         elif args.pack_cmd == "new":
             r = svc.new_pack(args.path, args.name, args.title, args.description, args.author, args.license)
             print(f"✅ Created {r['added']['path']} and installed it as pack {args.name!r}.")
-            print("   Next: create a (private) repo, then: git -C <folder> remote add origin <url> && business-agents pack sync "
+            print("   Next: create a (private) repo, then: git -C <folder> remote add origin <url> && keel pack sync "
                   f"{args.name}")
     except ServiceError as exc:
         print(f"❌ {exc}")
@@ -207,7 +207,7 @@ def cmd_pack(settings: Settings, args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="business-agents", description="Skill-driven AI agents for business work.")
+    p = argparse.ArgumentParser(prog="keel", description="Skill-driven AI agents for business work.")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="List available agents").set_defaults(func=cmd_list)
@@ -218,7 +218,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--brief-file", help="Read the brief from a file")
     run.add_argument("--title", help="Working title (used for the run folder name)")
     run.add_argument("--auto", action="store_true", help="Approve every stage without asking")
-    run.add_argument("--resume", metavar="RUN_ID", type=int, help="Continue an earlier run (see: business-agents runs)")
+    run.add_argument("--resume", metavar="RUN_ID", type=int, help="Continue an earlier run (see: keel runs)")
     run.add_argument("--from-stage", help="(Re)run from this stage onward")
     run.add_argument("--only", help="(Re)run just this one stage")
     run.set_defaults(func=cmd_run)

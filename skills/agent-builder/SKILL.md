@@ -1,6 +1,6 @@
 ---
 name: agent-builder
-description: Designs and builds a new business agent with the owner — interviews them about the job, designs the stages, hand-offs and memory, writes the skill files, checks them and installs the agent locally or into an agent pack (a separate, possibly private, git repository). Use when someone wants to create, copy or customise an agent, or bring their own agency's agents into Business Agents.
+description: Designs and builds a new business agent with the owner — interviews them about the job, designs the stages, hand-offs and memory, writes the skill files, checks them and installs the agent locally or into an agent pack (a separate, possibly private, git repository). Use when someone wants to create, copy or customise an agent, or bring their own agency's agents into Keel.
 agent:
   title: Agent Builder
   stages:
@@ -87,7 +87,7 @@ agent:
 # LinkedIn Agent
 
 Role (2–3 sentences), **Principles** (what great looks like, what it must never do),
-**Workflow** (a table of stages), and how to use the business-agents tools
+**Workflow** (a table of stages), and how to use the keel tools
 (start_run → save_stage_output → approve_stage / request_revision).
 ```
 

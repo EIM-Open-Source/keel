@@ -1,7 +1,7 @@
-# PyInstaller spec for the Business Agents desktop app.
-#   macOS:  builds dist/Business Agents.app (then packaging/macos/build_dmg.sh makes the DMG)
-#   others: builds dist/Business Agents/ (a folder app; handy for smoke tests on Linux)
-# Run from the repo root:  pyinstaller --noconfirm packaging/macos/business_agents.spec
+# PyInstaller spec for the Keel desktop app.
+#   macOS:  builds dist/Keel.app (then packaging/macos/build_dmg.sh makes the DMG)
+#   others: builds dist/Keel/ (a folder app; handy for smoke tests on Linux)
+# Run from the repo root:  pyinstaller --noconfirm packaging/macos/keel.spec
 import sys
 from pathlib import Path
 
@@ -9,16 +9,16 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parents[1]
 VERSION = next(l.split('"')[1] for l in (ROOT / "pyproject.toml").read_text().splitlines() if l.startswith("version ="))
-APP = "Business Agents"
+APP = "Keel"
 
 datas = [
     (str(ROOT / "skills"), "skills"),
     (str(ROOT / "templates"), "templates"),
     (str(ROOT / "context" / "business-profile.example.md"), "context"),
-    (str(ROOT / "src" / "business_agents" / "web" / "static"), "business_agents/web/static"),
+    (str(ROOT / "src" / "keel" / "web" / "static"), "keel/web/static"),
 ]
 hiddenimports = (
-    collect_submodules("business_agents")
+    collect_submodules("keel")
     + collect_submodules("mcp", filter=lambda name: not name.startswith("mcp.cli"))
     + collect_submodules("sqlalchemy.dialects.sqlite")
     + ["webview"]
@@ -53,7 +53,7 @@ if sys.platform == "darwin":
         coll,
         name=f"{APP}.app",
         icon=str(ROOT / "packaging" / "assets" / "icon.icns"),
-        bundle_identifier="io.github.eim-open-source.business-agents",
+        bundle_identifier="io.github.eim-open-source.keel",
         version=VERSION,
         info_plist={
             "CFBundleDisplayName": APP,

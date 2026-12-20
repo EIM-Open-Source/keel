@@ -1,6 +1,6 @@
-"""PyInstaller entry point for "Business Agents.app" (see business_agents/app.py)."""
+"""PyInstaller entry point for "Keel.app" (see keel/app.py)."""
 
-from business_agents.app import main
+from keel.app import main
 
 if __name__ == "__main__":
     main()

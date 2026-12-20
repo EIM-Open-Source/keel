@@ -1,6 +1,6 @@
 import pytest
 
-from business_agents.service import AgentService, ServiceError
+from keel.service import AgentService, ServiceError
 
 
 @pytest.fixture

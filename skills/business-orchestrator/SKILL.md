@@ -7,10 +7,10 @@ guide:
   bring:
     - A goal in your own words, or nothing at all
   prompts:
-    - What's on my business agents board?
+    - What's on my Keel board?
     - What should I work on today?
     - "My goal: fill our March workshop. Which agents should help, and in what order?"
-    - Open the business agents dashboard.
+    - Open the Keel dashboard.
 ---
 
 # Business Orchestrator
@@ -66,7 +66,7 @@ moving.
    constraints, deadline, links/material from the owner, and what "done" looks like.
    Include relevant details from `context/business-profile.md` if it exists.
 4. **Run.** Hand the brief to the specialist and let it work through its stages with the
-   owner's review at each checkpoint. If the business-agents MCP tools are available, use
+   owner's review at each checkpoint. If the keel MCP tools are available, use
    `start_run` (or `start_handoff` for work already on the board) so every run is saved and
    can be resumed. Work that should wait goes on the board with `hand_off`. Suggest a new chat
    per run when several are going at once, so each conversation stays focused.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install (or update) Business Agents on an Ubuntu 22.04 / 24.04 server.
+# Install (or update) Keel on an Ubuntu 22.04 / 24.04 server.
 #
 #   sudo DOMAIN=agents.example.com ACME_EMAIL=you@example.com bash deploy/install.sh
 #
@@ -19,10 +19,10 @@ REPO_URL=${REPO_URL:-https://github.com/EIM-Open-Source/business-agents.git}
 BRANCH=${BRANCH:-main}
 DOMAIN=${DOMAIN:-}
 ACME_EMAIL=${ACME_EMAIL:-}
-APP_USER=business-agents
-APP_DIR=/opt/business-agents
-DATA_DIR=/var/lib/business-agents
-CONF_DIR=/etc/business-agents
+APP_USER=keel
+APP_DIR=/opt/keel
+DATA_DIR=/var/lib/keel
+CONF_DIR=/etc/keel
 
 log() { printf '\n==> %s\n' "$*"; }
 [[ $EUID -eq 0 ]] || { echo "Run as root (sudo)." >&2; exit 1; }
@@ -82,11 +82,11 @@ PASSWORD=$(cat "$CONF_DIR/dashboard-password")
 umask 022
 
 cat > "$CONF_DIR/env" <<ENV
-BUSINESS_AGENTS_APP_MODE=1
-BUSINESS_AGENTS_HOME=$DATA_DIR
-BUSINESS_AGENTS_RESOURCES=$APP_DIR
-BUSINESS_AGENTS_PUBLIC_URL=https://$DOMAIN
-BUSINESS_AGENTS_MCP_TOKEN=$TOKEN
+KEEL_APP_MODE=1
+KEEL_HOME=$DATA_DIR
+KEEL_RESOURCES=$APP_DIR
+KEEL_PUBLIC_URL=https://$DOMAIN
+KEEL_MCP_TOKEN=$TOKEN
 ENV
 chown root:"$APP_USER" "$CONF_DIR/env"
 chmod 640 "$CONF_DIR/env"
@@ -94,14 +94,14 @@ chmod 640 "$CONF_DIR/env"
 log "Seeding agents into $DATA_DIR (your edits are never overwritten)"
 # shellcheck disable=SC2046  # values have no spaces
 runuser -u "$APP_USER" -- env $(grep -v "^#" "$CONF_DIR/env" | xargs) \
-  "$APP_DIR/.venv/bin/python" -c "from business_agents import paths; print('\n'.join(paths.seed_home()) or 'up to date')"
+  "$APP_DIR/.venv/bin/python" -c "from keel import paths; print('\n'.join(paths.seed_home()) or 'up to date')"
 
 log "systemd services"
 for svc in ui mcp; do
   if [[ $svc == ui ]]; then CMD="ui --no-browser --port 8765"; DESC="dashboard"; else CMD="mcp --http --port 8766"; DESC="MCP server"; fi
-  cat > "/etc/systemd/system/business-agents-$svc.service" <<UNIT
+  cat > "/etc/systemd/system/keel-$svc.service" <<UNIT
 [Unit]
-Description=Business Agents $DESC
+Description=Keel $DESC
 After=network-online.target
 Wants=network-online.target
 
@@ -110,7 +110,7 @@ User=$APP_USER
 Group=$APP_USER
 EnvironmentFile=$CONF_DIR/env
 WorkingDirectory=$DATA_DIR
-ExecStart=$APP_DIR/.venv/bin/business-agents $CMD
+ExecStart=$APP_DIR/.venv/bin/keel $CMD
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
@@ -124,8 +124,8 @@ WantedBy=multi-user.target
 UNIT
 done
 systemctl daemon-reload
-systemctl enable -q business-agents-ui business-agents-mcp
-systemctl restart business-agents-ui business-agents-mcp
+systemctl enable -q keel-ui keel-mcp
+systemctl restart keel-ui keel-mcp
 
 log "Caddy (HTTPS + password + token)"
 HASH=$(caddy hash-password --plaintext "$PASSWORD")
@@ -136,12 +136,12 @@ systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
 log "Helper commands and daily backups"
 for helper in update backup rotate-token credentials set-domain; do
-  install -m 755 "$APP_DIR/deploy/helpers/$helper.sh" "/usr/local/bin/business-agents-$helper"
+  install -m 755 "$APP_DIR/deploy/helpers/$helper.sh" "/usr/local/bin/keel-$helper"
 done
-ln -sf /usr/local/bin/business-agents-backup /etc/cron.daily/business-agents-backup
+ln -sf /usr/local/bin/keel-backup /etc/cron.daily/keel-backup
 
 cat > "$CONF_DIR/credentials.txt" <<CREDS
-Business Agents — https://$DOMAIN
+Keel — https://$DOMAIN
 
 Dashboard:      https://$DOMAIN/
   user:         admin
@@ -153,9 +153,9 @@ MCP (Claude Code, Codex, Cursor):  https://$DOMAIN/mcp
 Private connector URL (Claude / ChatGPT custom connectors — keep it secret):
   https://$DOMAIN/mcp/$TOKEN
 
-Show again:     sudo business-agents-credentials
-New token:      sudo business-agents-rotate-token
-Update:         sudo business-agents-update
+Show again:     sudo keel-credentials
+New token:      sudo keel-rotate-token
+Update:         sudo keel-update
 CREDS
 chmod 600 "$CONF_DIR/credentials.txt"
 

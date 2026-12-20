@@ -50,7 +50,7 @@ content and offers come from real, recent experience.
 When the founder approves the ideas, the hand-offs go on the board. The orchestrator (or the
 founder) starts them when there is time — they don't all have to happen today.
 
-## When used with the business-agents tools
+## When used with the keel tools
 
 `start_run` with agent `daily-check-in` and a title like "Check-in 2026-03-14", then
 `save_stage_output` / `approve_stage` per stage.

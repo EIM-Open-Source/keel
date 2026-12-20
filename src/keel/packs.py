@@ -249,17 +249,17 @@ def sync_pack(packs_dir: Path, name: str, message: str) -> str:
 
 PACK_README = """# {title}
 
-An agent pack for [Business Agents](https://github.com/EIM-Open-Source/business-agents).
+An agent pack for [Keel](https://github.com/EIM-Open-Source/business-agents).
 
 {description}
 
 ## Install
 
 ```bash
-business-agents pack add <this repo's git URL>
+keel pack add <this repo's git URL>
 ```
 
-or, in the Business Agents dashboard: Packs → Add pack. Your git login is used, so a private
+or, in the Keel dashboard: Packs → Add pack. Your git login is used, so a private
 repository works for anyone who can clone it.
 
 ## Layout

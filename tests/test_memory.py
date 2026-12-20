@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from business_agents.service import AgentService, ServiceError
-from business_agents.skills import load_skill
+from keel.service import AgentService, ServiceError
+from keel.skills import load_skill
 
 from pathlib import Path
 

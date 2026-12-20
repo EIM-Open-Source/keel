@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Business Agents on a DigitalOcean Droplet (Ubuntu 24.04, s-1vcpu-2gb = $12/month).
+# Keel on a DigitalOcean Droplet (Ubuntu 24.04, s-1vcpu-2gb = $12/month).
 #
 #   bash deploy/digitalocean.sh up       # needs doctl, logged in (doctl auth init)
 #   bash deploy/digitalocean.sh credentials
@@ -79,7 +79,7 @@ case ${1:-} in
   down) down ;;
   info) echo "$(droplet_id) $(public_ip) ($DO_REGION)" ;;
   ssh) exec ssh "root@$(public_ip)" ;;
-  credentials) ssh "root@$(public_ip)" business-agents-credentials ;;
-  update) ssh "root@$(public_ip)" business-agents-update ;;
+  credentials) ssh "root@$(public_ip)" keel-credentials ;;
+  update) ssh "root@$(public_ip)" keel-update ;;
   *) usage ;;
 esac

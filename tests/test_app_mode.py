@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from business_agents import desktop, paths
-from business_agents.config import Settings
-from business_agents.web.server import Api, ApiError, start_server
+from keel import desktop, paths
+from keel.config import Settings
+from keel.web.server import Api, ApiError, start_server
 
 REPO = Path(__file__).resolve().parents[1]
 N_AGENTS = sum("\nagent:" in p.read_text() for p in (REPO / "skills").glob("*/SKILL.md"))
@@ -19,12 +19,12 @@ N_AGENTS = sum("\nagent:" in p.read_text() for p in (REPO / "skills").glob("*/SK
 @pytest.fixture
 def app_home(tmp_path, monkeypatch):
     home = tmp_path / "home"
-    monkeypatch.setenv("BUSINESS_AGENTS_APP_MODE", "1")
-    monkeypatch.setenv("BUSINESS_AGENTS_HOME", str(home))
+    monkeypatch.setenv("KEEL_APP_MODE", "1")
+    monkeypatch.setenv("KEEL_HOME", str(home))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
-    for var in ("BUSINESS_AGENTS_SKILLS_DIR", "BUSINESS_AGENTS_CONTEXT_DIR", "BUSINESS_AGENTS_DATABASE_URL", "BUSINESS_AGENTS_RUNS_DIR"):
+    for var in ("KEEL_SKILLS_DIR", "KEEL_CONTEXT_DIR", "KEEL_DATABASE_URL", "KEEL_RUNS_DIR"):
         monkeypatch.delenv(var, raising=False)
     return home
 
@@ -44,7 +44,7 @@ def test_seed_home_copies_defaults_once(app_home):
 def test_settings_follow_app_home(app_home):
     s = Settings()
     assert s.skills_dir == app_home / "skills"
-    assert s.database_url == f"sqlite:///{app_home / 'data' / 'business-agents.db'}"
+    assert s.database_url == f"sqlite:///{app_home / 'data' / 'keel.db'}"
     assert s.runs_dir == app_home / "exports"
 
 
@@ -62,18 +62,18 @@ def test_setup_profile_and_connect(app_home):
 
     result = api.connect_claude()
     config = json.loads(Path(result["config_path"]).read_text())
-    assert config["mcpServers"]["business-agents"]["args"] == ["-m", "business_agents.mcp_server"]
+    assert config["mcpServers"]["keel"]["args"] == ["-m", "keel.mcp_server"]
     assert api.setup_status()["claude_connected"]
 
 
 def test_frozen_entry_points_at_app(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", "/Applications/Business Agents.app/Contents/MacOS/Business Agents")
+    monkeypatch.setattr(sys, "executable", "/Applications/Keel.app/Contents/MacOS/Keel")
     assert desktop.server_entry() == {"command": sys.executable, "args": ["mcp"]}
 
 
 def test_extension_detected(app_home):
-    folder = desktop.config_path().parent / "Claude Extensions" / "local.mcpb.eim.business-agents"
+    folder = desktop.config_path().parent / "Claude Extensions" / "local.mcpb.eim.keel"
     folder.mkdir(parents=True)
     assert desktop.extension_installed()
     assert Api(Settings()).connect_claude()["note"]  # doesn't add a duplicate server
@@ -111,11 +111,11 @@ def test_mcpb_stage(tmp_path):
     ext = tmp_path / "ext"
     manifest = json.loads((ext / "manifest.json").read_text())
     assert manifest["server"]["type"] == "uv" and manifest["server"]["entry_point"] == "src/server.py"
-    assert (ext / "src" / "server.py").exists() and (ext / "src" / "business_agents" / "mcp_server.py").exists()
+    assert (ext / "src" / "server.py").exists() and (ext / "src" / "keel" / "mcp_server.py").exists()
     assert (ext / "resources" / "skills" / "blog-agent" / "SKILL.md").exists()
     assert "mcp>=" in (ext / "pyproject.toml").read_text()
     # The manifest's tool list must match what the server really offers.
-    from business_agents.mcp_server import build_server
+    from keel.mcp_server import build_server
     import asyncio
 
     real = {t.name for t in asyncio.run(build_server(Settings()).list_tools())}

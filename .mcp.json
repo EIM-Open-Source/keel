@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "business-agents": {
+    "keel": {
       "command": ".venv/bin/python",
-      "args": ["-m", "business_agents.mcp_server"]
+      "args": ["-m", "keel.mcp_server"]
     }
   }
 }

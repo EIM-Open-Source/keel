@@ -1,7 +1,7 @@
 from types import SimpleNamespace as NS
 
-from business_agents.orchestrator import Orchestrator
-from business_agents.review import AutoApprove
+from keel.orchestrator import Orchestrator
+from keel.review import AutoApprove
 
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Business Agents on a Google Cloud Compute Engine VM (Ubuntu 24.04, e2-small ≈ $13/month).
+# Keel on a Google Cloud Compute Engine VM (Ubuntu 24.04, e2-small ≈ $13/month).
 #
 #   bash deploy/gcp.sh up          # needs gcloud, logged in (gcloud auth login) with a project set
 #   bash deploy/gcp.sh credentials
@@ -34,7 +34,7 @@ up() {
   say "Firewall: allow HTTP and HTTPS to servers tagged $NAME"
   if [[ $DRY_RUN == 1 ]] || ! "${G[@]}" compute firewall-rules describe "$NAME-web" >/dev/null 2>&1; then
     run "${G[@]}" compute firewall-rules create "$NAME-web" --allow tcp:80,tcp:443 --target-tags "$NAME" \
-      --description "Business Agents dashboard and MCP"
+      --description "Keel dashboard and MCP"
   fi
 
   say "Reserving a fixed public IP"
@@ -75,7 +75,7 @@ case ${1:-} in
   down) down ;;
   info) echo "$NAME $(public_ip) ($GCP_ZONE, project $GCP_PROJECT)" ;;
   ssh) exec ssh "$(user)@$(public_ip)" ;;
-  credentials) ssh "$(user)@$(public_ip)" sudo business-agents-credentials ;;
-  update) ssh "$(user)@$(public_ip)" sudo business-agents-update ;;
+  credentials) ssh "$(user)@$(public_ip)" sudo keel-credentials ;;
+  update) ssh "$(user)@$(public_ip)" sudo keel-update ;;
   *) usage ;;
 esac

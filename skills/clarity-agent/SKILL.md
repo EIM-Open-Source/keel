@@ -26,7 +26,7 @@ agent:
       - Your last 5–10 customers and how each found you
       - A recent customer story, good or bad
     prompts:
-      - Use my business agents to run the clarity interview with me.
+      - Use Keel to run the clarity interview with me.
       - I feel scattered — run the clarity interview, starting with what's stuck.
       - Let's redo my clarity interview; things have changed since last time.
 ---
@@ -69,7 +69,7 @@ they should build next — and to write it down so every other agent can use it.
 Each stage: interview → when you have enough, write the stage summary → save it → ask the
 founder to confirm or correct it. Move on only after they approve.
 
-## When used with the business-agents tools
+## When used with the keel tools
 
 Call `start_run` (agent `clarity-agent`). For each stage, have the conversation first, then
 `save_stage_output` with the written summary, and `approve_stage` once the founder agrees

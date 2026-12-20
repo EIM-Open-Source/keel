@@ -22,7 +22,7 @@ class EventHooks(AgentHooks):
         ws.save("event-listing.json", json.dumps(listing, indent=2, ensure_ascii=False))
         notes.append(f"✅ Event listing saved to {ws.ref} as event-listing.json")
         if stage.name == "publish":
-            notes.append(f"Push it to your event platform with: business-agents publish-event {ws.run_id}")
+            notes.append(f"Push it to your event platform with: keel publish-event {ws.run_id}")
             if listing.get("name"):
                 when = str(listing.get("start_at") or "")[:10]
                 fmt = listing.get("format") or ""

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from business_agents.web.server import Api, ApiError
+from keel.web.server import Api, ApiError
 
 REPO = Path(__file__).resolve().parents[1]
 DEPLOY = REPO / "deploy"
@@ -78,7 +78,7 @@ def test_first_boot_script_is_valid_and_quotes_settings(tmp_path):
     assert bash("-n", str(script)).returncode == 0
     assert "ACME_EMAIL=a\\ b@example.com" in r.stdout
     assert "deploy/install.sh" in r.stdout and "echo done >" in r.stdout
-    assert "[ -f /etc/business-agents/credentials.txt ] && exit 0" in r.stdout  # only installs once
+    assert "[ -f /etc/keel/credentials.txt ] && exit 0" in r.stdout  # only installs once
 
 
 @pytest.mark.parametrize("cloud,expect", [
@@ -104,8 +104,8 @@ def test_dry_run_up_and_down(cloud, expect, tmp_path):
 def server_api(tmp_path, settings, monkeypatch):
     shutil.copytree(REPO / "skills", tmp_path / "skills")
     settings.skills_dir = tmp_path / "skills"
-    monkeypatch.setenv("BUSINESS_AGENTS_PUBLIC_URL", "https://agents.example.com/")
-    monkeypatch.setenv("BUSINESS_AGENTS_MCP_TOKEN", TOKEN)
+    monkeypatch.setenv("KEEL_PUBLIC_URL", "https://agents.example.com/")
+    monkeypatch.setenv("KEEL_MCP_TOKEN", TOKEN)
     return Api(settings)
 
 
@@ -130,7 +130,7 @@ def test_server_refuses_actions_meant_for_a_laptop(server_api, call):
 
 
 def test_open_dashboard_tool_returns_public_url(monkeypatch, settings):
-    monkeypatch.setenv("BUSINESS_AGENTS_PUBLIC_URL", "https://agents.example.com")
-    from business_agents import paths
+    monkeypatch.setenv("KEEL_PUBLIC_URL", "https://agents.example.com")
+    from keel import paths
 
     assert paths.server_mode() and paths.open_url("https://agents.example.com") is False

@@ -3,7 +3,7 @@
 One code path for both databases (SQLAlchemy Core):
 
 * SQLite (default) — a single file, nothing to install. Right for one person on one machine.
-* Postgres — set BUSINESS_AGENTS_DATABASE_URL=postgresql+psycopg://... (see docker-compose.yml).
+* Postgres — set KEEL_DATABASE_URL=postgresql+psycopg://... (see docker-compose.yml).
   Right when several people or services share the same state.
 
 Tables are created automatically on first use.

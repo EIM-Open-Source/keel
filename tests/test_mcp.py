@@ -13,11 +13,11 @@ from conftest import REPO, SKILLS
 def test_mcp_server_over_stdio(tmp_path):
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "business_agents.mcp_server"],
+        args=["-m", "keel.mcp_server"],
         env={
-            "BUSINESS_AGENTS_DATABASE_URL": f"sqlite:///{tmp_path / 'mcp.db'}",
-            "BUSINESS_AGENTS_SKILLS_DIR": str(SKILLS),
-            "BUSINESS_AGENTS_CONTEXT_DIR": str(tmp_path),
+            "KEEL_DATABASE_URL": f"sqlite:///{tmp_path / 'mcp.db'}",
+            "KEEL_SKILLS_DIR": str(SKILLS),
+            "KEEL_CONTEXT_DIR": str(tmp_path),
         },
         cwd=str(tmp_path),  # Claude Desktop starts servers from an unrelated folder
     )

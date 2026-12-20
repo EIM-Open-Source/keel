@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "business-agents"
+name = "keel"
 version = "0.1.0"
 description = "Skill-driven AI agents (blogging, events, ...) that get business work done with Claude."
 readme = "README.md"
@@ -23,12 +23,12 @@ postgres = ["psycopg[binary]>=3.1"]
 app = ["pywebview>=5", "pyinstaller>=6.10"]
 
 [project.scripts]
-business-agents = "business_agents.cli:main"
-business-agents-mcp = "business_agents.mcp_server:main"
-business-agents-app = "business_agents.app:main"
+keel = "keel.cli:main"
+keel-mcp = "keel.mcp_server:main"
+keel-app = "keel.app:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/business_agents"]
+packages = ["src/keel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

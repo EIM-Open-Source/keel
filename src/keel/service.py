@@ -134,7 +134,7 @@ class AgentService:
     def destinations(self) -> list[dict]:
         from . import paths
 
-        local_note = ("This computer only (your Business Agents folder)." if paths.app_mode() else
+        local_note = ("This computer only (your Keel folder)." if paths.app_mode() else
                       "This repository's skills/ folder: open source — share it with a pull request.")
         out = [{"id": "local", "title": "My agents", "path": str(self.settings.skills_dir), "note": local_note}]
         for p in self._packs()[0]:

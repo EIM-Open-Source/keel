@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Print the Caddyfile for a Business Agents server.
+# Print the Caddyfile for a Keel server.
 #   render-caddyfile.sh <site-address> <mcp-token> <dashboard-password-hash> [acme-email]
 # <site-address> is a domain (HTTPS via Let's Encrypt/ZeroSSL) or e.g. http://localhost:8080 for tests.
 #

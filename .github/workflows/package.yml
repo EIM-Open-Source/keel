@@ -1,6 +1,6 @@
 # Builds the downloadable packages:
-#   - business-agents-<version>.mcpb          Claude Desktop extension (macOS, Windows, Linux)
-#   - business-agents-<version>-macos-arm64.dmg  Mac app (Apple silicon)
+#   - keel-<version>.mcpb          Claude Desktop extension (macOS, Windows, Linux)
+#   - keel-<version>-macos-arm64.dmg  Mac app (Apple silicon)
 # Runs on every push to main (artifacts on the run page) and publishes a GitHub Release
 # when you push a tag like v0.1.0. Signing/notarization runs only if the secrets exist:
 #   MACOS_CERTIFICATE_P12 (base64), MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY,

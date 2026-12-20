@@ -7,7 +7,7 @@
 * ``<app> mcp``: run the MCP server on stdio. This is what Claude Desktop launches once you
   click "Connect to Claude Desktop" in the app.
 
-PyInstaller builds this into "Business Agents.app" (see packaging/macos/).
+PyInstaller builds this into "Keel.app" (see packaging/macos/).
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def _run_window(url: str) -> bool:
         webview.settings["ALLOW_DOWNLOADS"] = True
     except Exception:
         pass
-    webview.create_window("Business Agents", url, width=1280, height=840, min_size=(900, 600))
+    webview.create_window("Keel", url, width=1280, height=840, min_size=(900, 600))
     try:
         webview.start()
     except Exception:
@@ -48,10 +48,10 @@ def main(argv: list[str] | None = None) -> None:
     # macOS adds -psn_... when launched from Finder on old systems; ignore it.
     argv = [a for a in argv if not a.startswith("-psn_")]
     if argv and argv[0] == "mcp":
-        os.environ.setdefault("BUSINESS_AGENTS_APP_MODE", "1")
+        os.environ.setdefault("KEEL_APP_MODE", "1")
         return _run_mcp()
 
-    os.environ.setdefault("BUSINESS_AGENTS_APP_MODE", "1")
+    os.environ.setdefault("KEEL_APP_MODE", "1")
     paths.seed_home()
 
     from .config import Settings
@@ -59,14 +59,14 @@ def main(argv: list[str] | None = None) -> None:
 
     settings = Settings()
     settings.store()  # create the database before the first page loads
-    port = int(os.environ.get("BUSINESS_AGENTS_PORT", "8765"))
+    port = int(os.environ.get("KEEL_PORT", "8765"))
     httpd, url = start_server(settings, port=port)
     start_page = f"{url}/#/welcome"
     window_page = f"{url}/?shell=app#/welcome"  # tells the page it is inside the app window
 
     if "--browser" in argv or not _run_window(window_page):
         paths.open_url(start_page)
-        print(f"Business Agents is running at {url} — press Ctrl-C to quit.", flush=True)
+        print(f"Keel is running at {url} — press Ctrl-C to quit.", flush=True)
         try:
             while True:
                 time.sleep(3600)

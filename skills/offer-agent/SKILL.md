@@ -59,7 +59,7 @@ profitable to deliver.
 
 After each stage, stop and present the result for review; move on only after approval.
 
-## When used with the business-agents tools
+## When used with the keel tools
 
 `start_run` (agent `offer-agent`) or `start_handoff` if the work came from the board. For each
 stage `save_stage_output`, then `approve_stage` or `request_revision`. The final stage

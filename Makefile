@@ -1,4 +1,4 @@
-# Business Agents — common tasks. Run `make` or `make help` to see them all.
+# Keel — common tasks. Run `make` or `make help` to see them all.
 
 PYTHON ?= python3
 VENV   ?= .venv
@@ -8,10 +8,10 @@ PROFILE := context/business-profile.md
 .DEFAULT_GOAL := help
 .PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down packs pack-add pack-new pack-update deploy-aws deploy-gcp deploy-do mcpb app-dev app dmg icons clean distclean
 
-PG_URL := postgresql+psycopg://agents:agents@localhost:5432/business_agents
+PG_URL := postgresql+psycopg://agents:agents@localhost:5432/keel
 
 help: ## Show this help
-	@echo "Business Agents"
+	@echo "Keel"
 	@echo ""
 	@echo "Usage: make <target> [BRIEF=\"...\"]"
 	@echo ""
@@ -59,7 +59,7 @@ check: ## Check that credentials and the business profile are in place
 	@[ -f $(PROFILE) ] && echo "✅ $(PROFILE) exists" || echo "⚠️  No business profile: run 'make profile'"
 
 # The CLI reads .env-style variables from the environment; load .env if present.
-RUN = set -a; [ -f .env ] && . ./.env; set +a; $(BIN)/business-agents
+RUN = set -a; [ -f .env ] && . ./.env; set +a; $(BIN)/keel
 
 test: install ## Run the test suite (no API key needed)
 	$(BIN)/pytest -q
@@ -71,7 +71,7 @@ ui: install ## Open the local web UI (browse, visualize and edit agents)
 	@$(RUN) ui $(if $(PORT),--port $(PORT))
 
 package-skills: install ## Zip each skill into dist/skills/ for Claude Desktop / Claude.ai
-	@$(BIN)/business-agents package-skills
+	@$(BIN)/keel package-skills
 
 blog: install ## Run the blogging agent:  make blog BRIEF="..."
 	@$(RUN) run blog-agent $(if $(BRIEF),--brief "$(BRIEF)")
@@ -99,15 +99,16 @@ db-up: install ## Start Postgres in Docker and switch this project to it
 	$(BIN)/pip install --quiet -e ".[postgres]"
 	docker compose up -d --wait postgres
 	@[ -f .env ] || cp .env.example .env
-	@if grep -qE '^BUSINESS_AGENTS_DATABASE_URL=' .env; then sed -i.bak 's#^BUSINESS_AGENTS_DATABASE_URL=.*#BUSINESS_AGENTS_DATABASE_URL=$(PG_URL)#' .env && rm -f .env.bak; \
-	else echo 'BUSINESS_AGENTS_DATABASE_URL=$(PG_URL)' >> .env; fi
+	@sed -i.bak '/^BUSINESS_AGENTS_DATABASE_URL=/d' .env && rm -f .env.bak
+	@if grep -qE '^KEEL_DATABASE_URL=' .env; then sed -i.bak 's#^KEEL_DATABASE_URL=.*#KEEL_DATABASE_URL=$(PG_URL)#' .env && rm -f .env.bak; \
+	else echo 'KEEL_DATABASE_URL=$(PG_URL)' >> .env; fi
 	@$(RUN) db
 	@echo "✅ Using Postgres. Run 'make install-desktop' again so Claude Desktop uses it too."
 	@echo "   (Runs saved in the SQLite file are not copied over.)"
 
 db-down: ## Stop the Postgres container and switch back to SQLite (data is kept in a Docker volume)
 	-docker compose down
-	@[ -f .env ] && sed -i.bak '/^BUSINESS_AGENTS_DATABASE_URL=/d' .env && rm -f .env.bak || true
+	@[ -f .env ] && sed -i.bak '/^KEEL_DATABASE_URL=/d' .env && rm -f .env.bak || true
 	@echo "Switched back to SQLite. Run 'make install-desktop' again so Claude Desktop follows."
 
 # ---- Agent packs: agents in their own (often private) git repositories -------------
@@ -139,18 +140,18 @@ deploy-do: ## Run your agents on a DigitalOcean Droplet (needs doctl): make depl
 	@bash deploy/digitalocean.sh $(or $(CMD),up)
 
 # ---- Packaging: things you hand to people who don't use a terminal ------------------
-mcpb: install ## Build the Claude Desktop extension: dist/business-agents-<version>.mcpb (needs Node)
+mcpb: install ## Build the Claude Desktop extension: dist/keel-<version>.mcpb (needs Node)
 	$(BIN)/python packaging/build_mcpb.py
 
 app-dev: ## Run the desktop app from source (native window if pywebview is installed)
 	$(BIN)/pip install --quiet -e ".[app]"
-	BUSINESS_AGENTS_APP_MODE=1 $(BIN)/python -m business_agents.app
+	KEEL_APP_MODE=1 $(BIN)/python -m keel.app
 
-app: install ## Build the desktop app with PyInstaller (Business Agents.app on macOS)
+app: install ## Build the desktop app with PyInstaller (Keel.app on macOS)
 	$(BIN)/pip install --quiet -e ".[app]"
-	$(BIN)/python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/macos/business_agents.spec
+	$(BIN)/python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/macos/keel.spec
 
-dmg: install ## macOS only: build Business Agents.app and the drag-to-Applications DMG
+dmg: install ## macOS only: build Keel.app and the drag-to-Applications DMG
 	$(BIN)/pip install --quiet -e ".[app]"
 	PATH="$(abspath $(BIN)):$$PATH" packaging/macos/build_dmg.sh
 

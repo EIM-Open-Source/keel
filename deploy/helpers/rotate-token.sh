@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Run with sudo." >&2; exit 1; }
 umask 077
-openssl rand -hex 24 > /etc/business-agents/mcp-token
-BRANCH=$(git -C /opt/business-agents rev-parse --abbrev-ref HEAD) bash /opt/business-agents/deploy/install.sh >/dev/null
+openssl rand -hex 24 > /etc/keel/mcp-token
+BRANCH=$(git -C /opt/keel rev-parse --abbrev-ref HEAD) bash /opt/keel/deploy/install.sh >/dev/null
 echo "New token set. Connection details:"
-cat /etc/business-agents/credentials.txt
+cat /etc/keel/credentials.txt
