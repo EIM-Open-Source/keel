@@ -56,6 +56,31 @@ progress at once. They report back through **the board** (dashboard → Board, o
 - **The orchestrator** reads the board first: what's waiting for your review, which hand-off is
   most valuable, and nudges such as "no check-in today".
 
+### Talking to the agents
+
+Claude Desktop (or another AI tool, below) is where you talk to the agents; the dashboard is
+the guide. Its **Talk to agents** page lists every agent with copy-ready example requests,
+what to have ready, how long it takes and what it remembers, plus phrases that work with any
+agent ("approve it", "continue my blog post", "remember that…"). Each agent defines this in
+its `SKILL.md` under `agent.guide`, and Claude gets the same guide from `list_agents`.
+
+### Other AI tools
+
+The agents are a standard MCP server, so any MCP client can use them — all sharing the same
+runs, board and memory:
+
+| Tool | How |
+|---|---|
+| Claude Desktop | `make install-desktop`, the Mac app's Connect button, or the `.mcpb` extension |
+| Claude Code | `.mcp.json` in this folder (already set up) |
+| OpenAI Codex | add the `[mcp_servers.business-agents]` block from the dashboard's **Connect** page to `~/.codex/config.toml` |
+| Cursor, VS Code, Windsurf, … | the same JSON entry as Claude Desktop, in that tool's MCP settings |
+| Tools that connect to a URL | `business-agents mcp --http` → `http://127.0.0.1:8766/mcp` (this computer only) |
+| ChatGPT | needs an internet-reachable server with sign-in — not built yet (see roadmap) |
+
+Other tools don't load Claude skills, but the server hands them each agent's instructions
+stage by stage, so they follow the same workflow; quality depends on the model.
+
 ### Your own agents and agency agents: agent packs
 
 Ask Claude *"Help me build a new agent"* and the **Agent Builder** interviews you, writes the
@@ -285,6 +310,7 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [ ] Database migrations (Alembic) once the schema starts changing
 - [x] Clarity, offer and daily check-in agents; hand-offs + board; shared agent memory
 - [x] Agent Builder + agent packs (agents from separate, private git repos)
+- [ ] Hosted (remote) MCP server with sign-in, for ChatGPT and teams
 - [ ] Pack version requirements and a shared index of community packs
 - [ ] Scheduled daily check-in (reminder from the Mac app or Claude scheduled tasks)
 - [ ] Memory search by meaning (embeddings) once memory grows past a few hundred entries

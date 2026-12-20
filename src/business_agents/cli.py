@@ -77,10 +77,16 @@ def cmd_export(settings: Settings, args) -> int:
     return 0
 
 
-def cmd_mcp(settings: Settings, _args) -> int:
+def cmd_mcp(settings: Settings, args) -> int:
     from .mcp_server import build_server
 
-    build_server(settings).run("stdio")
+    if args.http:
+        import sys
+
+        print(f"MCP server on http://127.0.0.1:{args.port}/mcp (this computer only; Ctrl-C to stop)", file=sys.stderr)
+        build_server(settings).run("streamable-http", host="127.0.0.1", port=args.port)
+    else:
+        build_server(settings).run("stdio")
     return 0
 
 
@@ -232,7 +238,10 @@ def build_parser() -> argparse.ArgumentParser:
     exp.add_argument("--out", help="Folder (default: ./runs)")
     exp.set_defaults(func=cmd_export)
 
-    sub.add_parser("mcp", help="Run the MCP server on stdio (Claude Desktop starts this for you)").set_defaults(func=cmd_mcp)
+    mcp = sub.add_parser("mcp", help="Run the MCP server on stdio (Claude Desktop starts this for you)")
+    mcp.add_argument("--http", action="store_true", help="Serve over HTTP on 127.0.0.1 instead, for tools that connect to a URL")
+    mcp.add_argument("--port", type=int, default=8766)
+    mcp.set_defaults(func=cmd_mcp)
 
     inst = sub.add_parser("install-desktop", help="Add the MCP server to Claude Desktop's config")
     inst.add_argument("--print", action="store_true", help="Only print the config snippet")

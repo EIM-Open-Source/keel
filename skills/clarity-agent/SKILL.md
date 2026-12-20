@@ -17,6 +17,18 @@ agent:
     - collection: insights
       shared: true
       description: Things learned about the business — what works, what doesn't, the main constraint, decisions the owner made — with the date.
+  guide:
+    summary: A coaching-style interview about your business — what you do, what's stuck, how customers find you, your customer journey and your strengths — ending in a clear plan.
+    when: First thing with a new business, when you feel stuck or scattered, or every few months.
+    time: About 45–60 minutes in 6 parts; do one part a day if you like.
+    bring:
+      - Rough numbers (revenue split, customers per month, leads) — estimates are fine
+      - Your last 5–10 customers and how each found you
+      - A recent customer story, good or bad
+    prompts:
+      - Use my business agents to run the clarity interview with me.
+      - I feel scattered — run the clarity interview, starting with what's stuck.
+      - Let's redo my clarity interview; things have changed since last time.
 ---
 
 # Clarity Agent

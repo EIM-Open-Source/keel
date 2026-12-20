@@ -84,7 +84,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     @server.tool()
     @_reported
     def list_agents() -> list[dict]:
-        """List the available specialist agents, what each does, and its stages in order."""
+        """List the available specialist agents, what each does, its stages in order, and a guide
+        (summary, what to have ready, example requests, time) to answer "what can it do?"."""
         return service.list_agents()
 
     @server.tool()
@@ -376,7 +377,7 @@ def _add_agent_prompt(server: MCPServer, agent: dict) -> None:
             "save each with save_stage_output, and wait for my approval or feedback before moving on."
         )
 
-    server.prompt(name=agent["name"], title=agent["title"], description=agent["description"][:300])(prompt)
+    server.prompt(name=agent["name"], title=agent["title"], description=agent["guide"]["summary"][:300])(prompt)
 
 
 def main() -> None:

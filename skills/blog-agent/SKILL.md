@@ -18,6 +18,20 @@ agent:
       description: Posts already published (saved automatically when the publish stage is approved). Link to them and don't repeat a topic.
     - collection: topic-ideas
       description: Good post ideas that weren't picked yet, with the customer question behind each.
+  guide:
+    summary: Turns a customer question or something you're working on into a finished, SEO-ready blog post with images, a publishing package and a promotion plan.
+    when: You want a post, or you're not sure what to write about.
+    time: About 30–60 minutes across 8 short review steps; stop and pick up any time.
+    bring:
+      - The question or topic, if you have one (or ask it to suggest topics)
+      - Questions customers asked you recently, in their words
+      - Any facts, numbers, examples or stories you want included
+      - Where you publish (WordPress, Webflow, Ghost…) and your main call to action
+    prompts:
+      - Use my Blogging Agent to write a post answering the question customers ask us most.
+      - "Blog post idea: <topic>. The reader is <who>. Use my Blogging Agent."
+      - Suggest three blog topics from what we've been working on this month.
+      - Start hand-off #<n> from the board.
 ---
 
 # Blogging Agent

@@ -66,6 +66,7 @@ class AgentSkill:
     stages: list[Stage] = field(default_factory=list)
     memory: list[MemoryCollection] = field(default_factory=list)
     source: str = "local"  # "local", or the name of the agent pack it came from
+    guide: dict = field(default_factory=dict)  # how to talk to it (see read_guide)
 
     def memory_collection(self, name: str) -> MemoryCollection | None:
         return next((m for m in self.memory if m.collection == name), None)
@@ -117,15 +118,40 @@ def load_skill(path: Path) -> AgentSkill:
             key=entry.get("key"), shared=bool(entry.get("shared", False)),
         ))
 
+    title = agent_meta.get("title", meta["name"])
     return AgentSkill(
         name=meta["name"],
-        title=agent_meta.get("title", meta["name"]),
+        title=title,
         description=meta.get("description", ""),
         instructions=body,
         path=path,
         stages=stages,
         memory=memory,
+        guide=read_guide(meta, title),
     )
+
+
+def read_guide(meta: dict, title: str) -> dict:
+    """The "how to talk to this agent" card, from ``agent.guide`` (or top-level ``guide``) in SKILL.md.
+
+    Every field is optional; agents without a guide get one built from their description, so
+    agents from any pack still show something useful.
+    """
+    raw = (meta.get("agent") or {}).get("guide") or meta.get("guide") or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    description = str(meta.get("description", ""))
+    summary = str(raw.get("summary") or description.split(". Use when")[0].split(". ")[0].rstrip(".") + ".")
+    as_list = lambda v: [str(x) for x in v] if isinstance(v, list) else ([str(v)] if v else [])
+    prompts = as_list(raw.get("prompts")) or [f"Use my {title} to help me with …"]
+    return {
+        "summary": summary,
+        "when": str(raw.get("when", "")),
+        "bring": as_list(raw.get("bring")),
+        "prompts": prompts,
+        "time": str(raw.get("time", "")),
+        "generated": not raw,
+    }
 
 
 SkillSources = Path | str | list[tuple[str, Path]]

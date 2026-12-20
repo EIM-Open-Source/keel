@@ -76,7 +76,7 @@ class AgentService:
     def list_agents(self) -> list[dict]:
         return [
             {"name": a.name, "title": a.title, "description": a.description, "stages": [s.name for s in a.stages],
-             "source": a.source}
+             "source": a.source, "guide": a.guide}
             for a in self.agents().values()
         ]
 
@@ -89,6 +89,7 @@ class AgentService:
             "instructions": a.instructions,
             "stages": [{"name": s.name, "title": s.title} for s in a.stages],
             "memory": [m.as_dict() for m in a.memory],
+            "guide": a.guide,
         }
 
     def orchestrator_instructions(self) -> str:

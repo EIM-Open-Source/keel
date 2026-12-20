@@ -26,7 +26,7 @@ import yaml
 from .. import paths
 from ..config import Settings
 from ..service import AgentService, ServiceError
-from ..skills import load_skill, parse_frontmatter
+from ..skills import load_skill, parse_frontmatter, read_guide
 
 STATIC_DIR = Path(__file__).parent / "static"
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -67,6 +67,8 @@ def skill_summary(folder: Path, source: str = "local") -> dict:
         "description": meta.get("description", ""),
         "is_agent": bool(meta.get("agent")),
         "source": source,
+        "guide": read_guide(meta, (meta.get("agent") or {}).get("title") or folder.name.replace("-", " ").title()),
+        "memory": [],
         "file": f"{pre}{folder.name}/SKILL.md",
         "stages": [],
         "error": None,
@@ -74,6 +76,7 @@ def skill_summary(folder: Path, source: str = "local") -> dict:
     if info["is_agent"]:
         try:
             skill = load_skill(folder)
+            info["memory"] = [m.as_dict() for m in skill.memory]
             stage_files = {
                 parse_frontmatter(f.read_text(encoding="utf-8"))[0].get("name", f.stem): f.name
                 for f in sorted((folder / "stages").glob("*.md"))
@@ -299,6 +302,7 @@ class Api:
             "installed": desktop.is_installed(),
             "extension_installed": desktop.extension_installed(),
             "snippet": desktop.snippet(self.settings),
+            "codex_snippet": desktop.codex_snippet(self.settings),
             "backend": self.settings.store().backend,
             **self.app_info(),
         }

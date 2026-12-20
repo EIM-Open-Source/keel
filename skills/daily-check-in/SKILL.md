@@ -10,6 +10,18 @@ agent:
     - collection: check-ins
       key: date
       description: One short summary per check-in (date as key) — what happened and what was decided. Lets the next check-in follow up.
+  guide:
+    summary: A 10-minute chat about what happened and what's on your mind, turned into post ideas and work for the other agents.
+    when: Every day (or every week), ideally at the same time.
+    time: About 10 minutes.
+    bring:
+      - Anything memorable a customer said or asked
+      - Wins, problems and surprises since last time
+      - What's coming up (launches, events, deadlines)
+    prompts:
+      - Let's do my daily check-in.
+      - Quick check-in — I only have 2 minutes.
+      - Weekly check-in, please: here's what happened this week…
 ---
 
 # Daily Check-in

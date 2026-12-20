@@ -12,6 +12,18 @@ agent:
   memory:
     - collection: agent-ideas
       description: Agents the owner mentioned wanting but hasn't built yet, with the job each would do.
+  guide:
+    summary: Builds a new agent with you — your method, your stages, what it remembers — and installs it for you or into your agency's own agent pack.
+    when: You keep doing a task by hand that follows the same steps, or an agency wants its own agents in here.
+    time: About 30–60 minutes.
+    bring:
+      - The task, and the last time you did it by hand
+      - Your method, checklists or templates, and an example of great output
+      - Whether it's private (your own pack / git repo) or fine to share
+    prompts:
+      - Help me build a new agent.
+      - Build an agent for our agency's LinkedIn posts and put it in our agent pack.
+      - Copy the Blogging Agent and adapt it for our newsletter.
 ---
 
 # Agent Builder
@@ -62,6 +74,14 @@ agent:
     - collection: customer-voice     # optional: shared collections every agent can read
       shared: true
       description: Exact words customers use.
+  guide:                             # how people talk to it (shown in the dashboard and to Claude)
+    summary: One plain sentence on what you get.
+    when: When to use it.
+    time: About 20 minutes.
+    bring:
+      - What to have ready
+    prompts:
+      - Use my LinkedIn Agent to turn this week's client win into a post.
 ---
 
 # LinkedIn Agent

@@ -21,6 +21,19 @@ agent:
     - collection: venues
       key: name
       description: Venues and platforms used — address or link, capacity, cost, what worked.
+  guide:
+    summary: Plans an event end to end — concept, logistics, agenda and speakers, listing, emails and promotion — and prepares it for Luma.
+    when: You want to run a webinar, workshop, meetup, launch or talk.
+    time: About 45–90 minutes across 7 steps; dates and speakers can stay open questions.
+    bring:
+      - The goal of the event and who it's for
+      - Rough date, time zone, virtual / in-person / hybrid
+      - Venue or platform, capacity and budget if known
+      - Speakers or partners you have in mind (the agent never marks anyone as confirmed)
+    prompts:
+      - Use my Event Agent to plan a free 45-minute webinar for new customers next month.
+      - "Plan an in-person workshop in <city> for <audience> in <month>."
+      - Turn our new offer into a launch event.
 ---
 
 # Event Agent

@@ -30,3 +30,28 @@ def test_extract_json_block_takes_last_valid_object():
     md = 'x\n```json\n{"a": 1}\n```\ny\n```json\n{"b": 2}\n```\n```json\nnot json\n```'
     assert extract_json_block(md) == {"b": 2}
     assert extract_json_block("no json here") is None
+
+
+def test_every_agent_has_a_guide():
+    from business_agents.skills import discover_agents
+
+    for name, agent in discover_agents(SKILLS).items():
+        assert not agent.guide["generated"], f"{name} has no agent.guide in SKILL.md"
+        assert agent.guide["summary"] and len(agent.guide["prompts"]) >= 2, name
+
+
+def test_guide_falls_back_to_description():
+    from business_agents.skills import read_guide
+
+    g = read_guide({"description": "Writes newsletters. Use when someone wants one."}, "Newsletter Agent")
+    assert g["generated"] and g["summary"] == "Writes newsletters." and "Newsletter Agent" in g["prompts"][0]
+
+
+def test_codex_snippet_is_valid_toml(settings):
+    import tomllib
+
+    from business_agents import desktop
+
+    config = tomllib.loads(desktop.codex_snippet(settings))
+    entry = config["mcp_servers"]["business-agents"]
+    assert entry["args"] == ["-m", "business_agents.mcp_server"] and entry["env"]["BUSINESS_AGENTS_SKILLS_DIR"]

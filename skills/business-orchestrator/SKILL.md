@@ -1,6 +1,16 @@
 ---
 name: business-orchestrator
 description: Top-level business operations agent (chief of staff) that keeps the board of all agent work — clarity interviews, daily check-ins, offers, blog posts, events — picks the right specialist for a request, briefs it, starts hand-offs between agents and reports what is going on. Use when someone describes a business goal and it is not clear which specialist should handle it, asks "what's going on / what should I work on?", or a goal needs several specialists.
+guide:
+  summary: Your chief of staff — knows what every agent is doing, what's waiting for you, and which agent fits a new request.
+  when: Start of the day, or whenever you're not sure which agent to use.
+  bring:
+    - A goal in your own words, or nothing at all
+  prompts:
+    - What's on my business agents board?
+    - What should I work on today?
+    - "My goal: fill our March workshop. Which agents should help, and in what order?"
+    - Open the business agents dashboard.
 ---
 
 # Business Orchestrator

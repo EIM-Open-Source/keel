@@ -17,7 +17,9 @@ Produce:
 4. **Memory** — collections (name, key if any, shared or not, what goes in), plus which shared
    collections it reads.
 5. **Reference files** — checklists, method docs or examples to include.
-6. **Destination** — `local` or a pack from `list_packs`. If they need a new pack, propose
+6. **Guide** — how people will talk to it: a one-line summary, when to use it, what to have
+   ready, 3 example requests in the owner's own words, and roughly how long it takes.
+7. **Destination** — `local` or a pack from `list_packs`. If they need a new pack, propose
    its name and where to create it (`new_pack`).
 
 End with **Open questions**.

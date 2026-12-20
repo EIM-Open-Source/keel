@@ -14,6 +14,18 @@ agent:
       key: name
       shared: true
       description: The business's offers — name, who it's for, promise, price, status (idea / testing / selling / retired).
+  guide:
+    summary: Turns what you're good at and what customers struggle with into a clear, priced offer you can start selling and testing this week.
+    when: Creating, packaging or re-pricing a product or service — ideally after a clarity interview.
+    time: About 45 minutes across 5 steps.
+    bring:
+      - Who you want to serve and the problem you solve
+      - What you deliver today and roughly how long it takes you
+      - Current prices, and what customers have said about value
+    prompts:
+      - Start the offer hand-off from my clarity interview.
+      - Use my Offer Agent to turn my bookkeeping clean-up into a fixed-price offer.
+      - My offer isn't selling — use my Offer Agent to rework it.
 ---
 
 # Offer Agent

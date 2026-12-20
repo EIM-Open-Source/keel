@@ -12,6 +12,15 @@ agent:
   memory:
     - collection: examples
       description: What goes in this collection and when the agent should save to it.
+  # How people talk to it — shown on the dashboard's "Talk to agents" page and to Claude.
+  guide:
+    summary: One plain sentence on what you get.
+    when: When to use it.
+    time: About 20 minutes.
+    bring:
+      - What to have ready
+    prompts:
+      - Use my New Agent to …
 ---
 
 # My New Agent

@@ -52,6 +52,17 @@ def snippet(settings: Settings | None = None) -> str:
     return json.dumps({"mcpServers": {SERVER_NAME: server_entry(settings)}}, indent=2)
 
 
+def codex_snippet(settings: Settings | None = None) -> str:
+    """The same server for OpenAI's Codex (~/.codex/config.toml)."""
+    entry = server_entry(settings)
+    q = lambda v: json.dumps(v)  # TOML basic strings use the same escaping as JSON
+    lines = [f"[mcp_servers.{SERVER_NAME}]", f"command = {q(entry['command'])}",
+             f"args = [{', '.join(q(a) for a in entry['args'])}]"]
+    if entry.get("env"):
+        lines += ["", f"[mcp_servers.{SERVER_NAME}.env]"] + [f"{k} = {q(v)}" for k, v in entry["env"].items()]
+    return "\n".join(lines)
+
+
 def extension_installed() -> bool:
     """True if the Business Agents Claude Desktop extension (.mcpb) looks installed."""
     folder = config_path().parent / "Claude Extensions"

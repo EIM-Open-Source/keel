@@ -191,3 +191,17 @@ a.bcard:hover { border-color: var(--accent); }
 a.chip { text-decoration: none; }
 .side-packs-link { color: var(--blue) !important; }
 dialog select { width: 100%; max-width: 100%; }
+
+/* guide (how to talk to an agent) */
+.guide { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 16px 20px; margin: 16px 0; }
+.guide.compact h3 { margin: 0 0 4px; font-size: 17px; }
+.guide.compact h3 a { color: var(--ink); text-decoration: none; }
+.guide .lead { margin: 4px 0 6px; font-size: 15.5px; }
+.guide h4 { margin: 12px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.guide ul, .guide ol { margin: 0; padding-left: 20px; }
+.guide-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 24px; }
+@media (max-width: 1000px) { .guide-cols { grid-template-columns: 1fr; } }
+.phrases { border-collapse: collapse; width: 100%; max-width: 860px; }
+.phrases th { text-align: left; font-weight: 600; padding: 6px 16px 6px 0; white-space: nowrap; vertical-align: top; font-size: 14px; }
+.phrases td { padding: 6px 0; font-size: 14px; }
+.phrases q { font-style: italic; }

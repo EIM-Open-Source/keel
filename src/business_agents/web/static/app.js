@@ -179,6 +179,7 @@ async function viewSkill(name, file) {
       <span class="badge">${skill.is_agent ? "agent" : name === "business-orchestrator" ? "top level" : "skill"}</span></div>
     <p class="muted" style="max-width:820px">${esc(skill.description)}</p>
     ${skill.error ? `<p class="badge err" style="display:inline-block;padding:6px 10px">⚠ ${esc(skill.error)}</p>` : ""}
+    ${skill.is_agent || name === "business-orchestrator" ? guideCard(skill) : ""}
     <div class="toolbar">
       ${skill.is_agent ? `<button class="btn" onclick="openNewStage('${name}')">+ Add stage</button>` : ""}
       ${dlLink(name, "⬇ Download skill (.zip)", "btn")}
@@ -340,7 +341,7 @@ async function viewDesktop() {
   const info = await api("/api/desktop");
   const dl = state.skills.map((s) => dlLink(s.name, `⬇ ${esc(s.name)}.zip`, "btn small")).join(" ");
   $("#main").innerHTML = `
-    <h1>Use these agents in Claude Desktop</h1>
+    <h1>Connect Claude (and other AI tools)</h1>
     <p class="muted" style="max-width:820px">The agents are Claude skills plus a local <strong>MCP server</strong>. Connected to Claude Desktop, Claude runs the agents on your computer:
       it loads each stage's instructions, saves every draft and approval in your database (${esc(info.backend)}), and you can follow along on the <a href="#/runs">Runs</a> page. No API key needed — Claude Desktop does the writing.</p>
 
@@ -369,8 +370,70 @@ async function viewDesktop() {
       <p>For people who only want the instructions: download a skill and add it under Settings → Capabilities → Skills. Work stays in the chat (not in your database).</p>
       <p>${dl}</p></div>
 
+    <div class="option"><h3>Other AI tools (MCP)</h3>
+      <p>The agents are an <strong>MCP server</strong>, the open standard many AI tools use to connect to tools and data, so Claude Desktop isn't the only option.
+        Every tool shares the same agents, runs, board and memory on this computer.</p>
+      <ul>
+        <li><strong>Claude Code</strong> — ${info.app_mode ? "add the server with the JSON below" : "already configured in this folder's <code>.mcp.json</code>"}.</li>
+        <li><strong>OpenAI Codex</strong> (CLI / IDE extension) — add this to <code>~/.codex/config.toml</code>:<pre class="cmd">${esc(info.codex_snippet)}</pre></li>
+        <li><strong>Cursor, VS Code, Windsurf and other MCP clients</strong> — add the same entry as Claude Desktop (JSON below) to that tool's MCP settings.
+          <details><summary class="muted">Show JSON</summary><pre class="cmd">${esc(info.snippet)}</pre></details></li>
+        <li><strong>Tools that connect to a URL</strong> — ${info.app_mode ? "from a developer checkout, run" : "run"} <code>business-agents mcp --http</code> and point them at <code>http://127.0.0.1:8766/mcp</code> (this computer only).</li>
+        <li><strong>ChatGPT</strong> — ChatGPT connects to MCP servers on the internet, not on your computer, so it needs a hosted version of these agents with a login. That's a separate step we haven't built yet.</li>
+      </ul>
+      <p class="muted small">Other tools don't load the Claude skills on their own, but the server gives them each agent's instructions and stages, so they follow the same steps. How well they do depends on the model.</p>
+    </div>
+
     <div class="option"><h3>Then: connect your tools</h3>
       <p>Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…). The agents ask before publishing anything.</p></div>`;
+}
+
+// ---------------------------------------------------------------- talking to agents (the Claude guide)
+const tryLine = (t) => `<div class="try"><q>${esc(t)}</q><button class="btn small" onclick="copyText(this)">Copy</button></div>`;
+
+function guideCard(skill, { compact = false } = {}) {
+  const g = skill.guide || {};
+  const remembers = (skill.memory || []).filter((m) => m.collection !== "lessons");
+  return `
+    <div class="guide ${compact ? "compact" : ""}">
+      ${compact ? `<h3><a href="#/skill/${esc(skill.name)}">${esc(skill.title)}</a>${skill.source && skill.source !== "local" ? ` <span class="badge">pack: ${esc(skill.source)}</span>` : ""}</h3>` : `<h2 style="margin-top:0">Talk to it in Claude</h2>`}
+      <p class="lead">${esc(g.summary || skill.description)}</p>
+      ${g.when || g.time ? `<p class="muted small">${g.when ? `<strong>When:</strong> ${esc(g.when)} ` : ""}${g.time ? `<strong>Time:</strong> ${esc(g.time)}` : ""}</p>` : ""}
+      <div class="guide-cols">
+        <div><h4>Say this in Claude Desktop</h4>${(g.prompts || []).map(tryLine).join("")}</div>
+        <div>
+          ${g.bring?.length ? `<h4>Have this ready</h4><ul class="small">${g.bring.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+          ${!compact && skill.stages?.length ? `<h4>What happens</h4><ol class="small">${skill.stages.map((st) => `<li>${esc(st.title)}</li>`).join("")}</ol>
+            <p class="muted small">After each step Claude shows you the result and waits: say <em>“approve”</em> or tell it what to change.</p>` : ""}
+          ${remembers.length ? `<h4>It remembers</h4><p class="small">${remembers.map((m) => `<span class="chip" title="${esc(m.description)}">${esc(m.collection)}${m.shared ? " · shared" : ""}</span>`).join(" ")} <span class="muted">+ your feedback (lessons)</span></p>` : ""}
+        </div>
+      </div>
+    </div>`;
+}
+
+async function viewTalk() {
+  highlightNav("talk");
+  const o = orchestrator();
+  const phrases = [
+    ["Start", "Use my <agent> to …  ·  or pick it from the + menu → business-agents"],
+    ["Approve a step", "Looks good, approve it."],
+    ["Change something", "Make the tone warmer and cut the second section."],
+    ["Pause and resume", "Let's stop here.  →  later: Continue my blog post about VAT."],
+    ["See everything", "What's on my business agents board?"],
+    ["Teach it", "Remember that we never use the word 'leverage'."],
+    ["Forget", "Forget what you know about Sam Lee."],
+    ["Watch along", "Open the business agents dashboard."],
+  ];
+  $("#main").innerHTML = `
+    <h1>Talk to your agents</h1>
+    <p class="muted" style="max-width:840px">You work with the agents in <strong>Claude Desktop</strong> (or another connected AI tool — see <a href="#/desktop">Connect</a>).
+      Start a new chat for each piece of work and say what you want in plain words; the examples below are a good start. This dashboard is where you watch progress, read and edit drafts, and tune the agents.</p>
+    <div class="option"><h3>Works with every agent</h3>
+      <table class="phrases">${phrases.map(([k, v]) => `<tr><th>${esc(k)}</th><td><q>${esc(v)}</q></td></tr>`).join("")}</table>
+      <p class="muted small">Tip: one chat per run keeps Claude focused. Several runs can be going at once — the <a href="#/board">Board</a> shows them all.</p>
+    </div>
+    ${o ? guideCard(o, { compact: true }) : ""}
+    ${agents().map((a) => guideCard(a, { compact: true })).join("")}`;
 }
 
 // ---------------------------------------------------------------- agent packs
@@ -585,7 +648,7 @@ async function viewWelcome() {
          ${s.claude_connected && s.can_restart_claude ? `<button class="btn" onclick="restartClaude()">Restart Claude Desktop</button>` : ""}
          <p class="muted small">After connecting, quit and reopen Claude Desktop once.</p>`)}
       ${step(s.runs > 0, 3, "Ask Claude for something",
-        `<p class="muted">In a new Claude chat, try one of these. Claude works one stage at a time and asks for your OK; watch progress under <a href="#/runs">Runs</a>.</p>
+        `<p class="muted">In a new Claude chat, try one of these. Claude works one stage at a time and asks for your OK; watch progress on the <a href="#/board">Board</a>. More prompts for every agent: <a href="#/talk">Talk to your agents</a>.</p>
          ${prompt("Use my business agents: run the clarity interview with me.")}
          ${prompt("Let's do my daily check-in.")}
          ${prompt("Use my business agents to write a blog post answering the question customers ask us most.")}
@@ -679,6 +742,7 @@ async function route() {
     else if (parts[0] === "board") await viewBoard();
     else if (parts[0] === "memory") await viewMemory();
     else if (parts[0] === "packs") await viewPacks();
+    else if (parts[0] === "talk") await viewTalk();
     else if (parts[0] === "profile") await viewProfile();
     else viewOverview();
   } catch (e) {
