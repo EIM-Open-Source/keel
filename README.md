@@ -1,17 +1,81 @@
 # Business Agents
 
-Open-source AI agents that actually get business work done — a **Blogging Agent**, an
-**Event Agent**, and a top-level **Business Orchestrator** that decides which one to use.
+**Connect the AI tools you already use to an agent system you own.**
 
-Each agent is written as a set of **Claude skills** (plain markdown), so you can use them two ways:
+Business Agents is an open-source **agentic operating structure**: a layer that runs on your
+laptop or on your own cloud server and holds everything your AI tools need to do real work for
+your business. That means the agents and their step-by-step playbooks, your business profile,
+work in progress, what each agent has learned, and who is handing what to whom.
 
-1. **Inside Claude Code / Claude.ai** — the skills in `skills/` load automatically in this
+You keep using the AI you like: Claude (web, desktop, phone), Claude Code, Codex, Cursor,
+ChatGPT. They all plug into the same structure through [MCP](https://modelcontextprotocol.io),
+so whichever one you open picks up where the last one stopped. The AI does the thinking. The
+structure holds the memory, the process and the rules, and it stays under your control.
+
+```mermaid
+flowchart TB
+    tools["<b>Your AI tools</b><br/>Claude (web · desktop · phone) · Claude Code<br/>Codex · Cursor · ChatGPT"]
+    you(["You"])
+
+    subgraph system["The structure: on your laptop or your own cloud server"]
+        mcp["<b>MCP server</b><br/>30 tools + a prompt per agent"]
+        ui["<b>Dashboard</b><br/>guide · edit agents · board"]
+        cli["<b>CLI</b>"]
+        core["<b>Agent service</b><br/>runs stages · checkpoints · hand-offs"]
+        agents["<b>Agents</b><br/>markdown skills"]
+        profile["<b>Business profile</b><br/>voice · audience · offers"]
+        runs["<b>Runs</b><br/>every stage, versioned"]
+        board["<b>Board + hand-offs</b><br/>agents propose work<br/>to each other"]
+        memory["<b>Memory</b><br/>one standard store<br/>for all agents"]
+        db[("SQLite or Postgres")]
+    end
+
+    sources["<b>Where agents come from</b><br/>built-in (open source) · agent packs<br/>(private git repos) · the Agent Builder"]
+    out["<b>Publishing</b><br/>Luma, blogs, more<br/>only after you approve"]
+
+    tools -- "MCP: local, or HTTPS + token" --> mcp
+    you -- browser --> ui
+    mcp --> core
+    ui --> core
+    cli --> core
+    core --> agents
+    core --> profile
+    core --> runs
+    core --> board
+    core --> memory
+    runs --> db
+    board --> db
+    memory --> db
+    sources --> agents
+    core --> out
+```
+
+**What's in the structure**
+
+| Part | What it does |
+|---|---|
+| **Agents** | Each agent is plain markdown (a Claude skill): a role, plus one file per stage. Edit it in the dashboard or any editor; there's no code to change. |
+| **Agent packs** | Private agents live in their own git repos (yours or an agency's) and plug in without being copied into this open-source repo. The **Agent Builder** agent writes new ones with you. |
+| **Runs** | Work moves one stage at a time and waits for your OK at each checkpoint. Every version is saved. |
+| **Board and hand-offs** | Agents suggest work for each other (the clarity interview leads to an offer, which leads to a blog post). The **Orchestrator** and the board keep track. |
+| **Memory** | One standard store that every agent, including ones other people write, uses to remember what it learned. |
+| **Business profile** | Your voice, audience and offers, read by every agent. |
+| **Ways in** | An MCP server for AI tools, a dashboard that shows you what to say to each agent, and a CLI. |
+| **Where it runs** | Your laptop (Mac app, Claude Desktop extension, or `make`), or your own server on AWS, Google Cloud or DigitalOcean with one command ([deploy/README.md](deploy/README.md)). |
+
+It ships with seven agents (Clarity, Offer, Daily Check-in, Blogging, Event, Agent Builder and
+the Orchestrator), and adding more is just markdown.
+
+Because each agent is a set of **Claude skills** (plain markdown), you can also use the agents
+without the server:
+
+1. **Inside Claude Code / Claude.ai**: the skills in `skills/` load automatically in this
    repo (via `.claude/skills`). Just ask: *"Help me write a blog post about our new onboarding
    process"* or *"Plan a virtual workshop for March"*.
-2. **As a Python program** — `business-agents run blog-agent` walks through every stage with
+2. **As a Python program**: `business-agents run blog-agent` walks through every stage with
    Claude via the API, saves each step to disk, and stops for your review between stages.
 
-The markdown is the single source of truth: improve a stage file once and both ways get better.
+The markdown is the single source of truth: improve a stage file once and every way of using it gets better.
 
 ## The agents
 
