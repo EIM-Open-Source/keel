@@ -23,4 +23,12 @@ class BlogHooks(AgentHooks):
         if body := package.get("body_markdown"):
             ws.save(f"{package.get('slug', 'post')}.md", body)
         notes.append(f"✅ Blog post package saved to {ws.ref} as publish-package.json")
+        if package.get("slug") and package.get("title"):
+            summary = f"{package['title']} (/{package['slug']})"
+            if package.get("meta_description"):
+                summary += f" — {package['meta_description']}"
+            ws.store.remember("blog-agent", "published-posts", summary, key=package["slug"],
+                              data=json.dumps({k: package.get(k) for k in ("title", "slug", "tags", "category", "cta")}),
+                              source_run_id=ws.run_id)
+            notes.append("🧠 Remembered in published-posts (future posts can link to it and avoid repeating it)")
         return notes

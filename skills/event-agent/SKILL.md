@@ -11,6 +11,16 @@ agent:
     - emails
     - promote
     - publish
+  memory:
+    - collection: past-events
+      key: event
+      description: Events already planned (saved automatically on publish) — what ran, format, turnout if known. Reuse what worked.
+    - collection: speakers
+      key: name
+      description: Speakers and partners — who they are, topic, contact route, whether they confirmed. Never list someone as confirmed unless the owner said so.
+    - collection: venues
+      key: name
+      description: Venues and platforms used — address or link, capacity, cost, what worked.
 ---
 
 # Event Agent

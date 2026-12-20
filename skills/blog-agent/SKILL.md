@@ -12,6 +12,12 @@ agent:
     - media
     - publish
     - promote
+  memory:
+    - collection: published-posts
+      key: slug
+      description: Posts already published (saved automatically when the publish stage is approved). Link to them and don't repeat a topic.
+    - collection: topic-ideas
+      description: Good post ideas that weren't picked yet, with the customer question behind each.
 ---
 
 # Blogging Agent

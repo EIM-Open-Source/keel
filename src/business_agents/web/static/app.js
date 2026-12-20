@@ -366,6 +366,46 @@ async function viewDesktop() {
       <p>Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…). The agents ask before publishing anything.</p></div>`;
 }
 
+// ---------------------------------------------------------------- memory
+async function viewMemory() {
+  highlightNav("memory");
+  const m = await api("/api/memory");
+  const title = (name) => name === "business" ? "Whole business (every agent reads this)" : (state.skills.find((s) => s.name === name)?.title || name);
+  const groups = {};
+  for (const c of m.collections) {
+    const g = (groups[c.scope] ??= {});
+    g[c.collection] ??= { ...c, agents: [], items: [] };
+    g[c.collection].agents.push(c.agent);
+  }
+  for (const item of m.recent) {
+    const g = (groups[item.scope] ??= {});
+    (g[item.collection] ??= { collection: item.collection, description: "(no longer declared by any agent)", agents: [], items: [] }).items.push(item);
+  }
+  const order = ["business", ...Object.keys(groups).filter((k) => k !== "business").sort()];
+  const coll = (c) => `
+    <div class="mcoll">
+      <h4>${esc(c.collection)} ${c.key ? `<span class="badge">by ${esc(c.key)}</span>` : ""} <span class="badge">${c.items.length}</span></h4>
+      <p class="muted small">${esc(c.description)}</p>
+      ${c.items.length ? `<ul class="mitems">${c.items.map((i) => `<li>
+        <div>${i.key ? `<strong>${esc(i.key)}</strong> — ` : ""}${esc(i.content)}
+          <div class="bmeta">${esc(i.updated_at.slice(0, 10))}${i.source_run_id ? ` · <a href="#/runs/${i.source_run_id}">run #${i.source_run_id}</a>` : ""}${i.tags ? ` · ${esc(i.tags)}` : ""}</div></div>
+        <button class="btn small" title="Forget" onclick="forgetMemory(${i.id})">✕</button></li>`).join("")}</ul>` : `<div class="bempty">Nothing yet</div>`}
+    </div>`;
+  $("#main").innerHTML = `
+    <div style="display:flex;align-items:baseline;gap:12px"><h1>Memory</h1>
+      <button class="btn small" style="margin-left:auto" onclick="route()">↻ Refresh</button></div>
+    <p class="muted" style="max-width:820px">What the agents remember between runs. Each agent declares its collections in its <code>SKILL.md</code>
+      (<code>agent.memory</code>); every agent also has <em>lessons</em>. Agents see the latest entries at the start of every run and save new ones as they learn.
+      Ask Claude to <em>“remember that…”</em> or <em>“forget…”</em>, or remove entries here.</p>
+    ${order.map((scope) => `<h2>${esc(title(scope))}</h2><div class="mgrid">${Object.values(groups[scope]).map(coll).join("")}</div>`).join("")}`;
+}
+
+window.forgetMemory = async (id) => {
+  if (!confirm("Forget this memory? Agents won't see it any more.")) return;
+  try { await api(`/api/memory/${id}`, { method: "DELETE" }); toast("Forgotten"); route(); }
+  catch (e) { toast(e.message, true); }
+};
+
 // ---------------------------------------------------------------- board
 async function viewBoard() {
   highlightNav("board");
@@ -558,6 +598,7 @@ async function route() {
     else if (parts[0] === "desktop") await viewDesktop();
     else if (parts[0] === "welcome") await viewWelcome();
     else if (parts[0] === "board") await viewBoard();
+    else if (parts[0] === "memory") await viewMemory();
     else if (parts[0] === "profile") await viewProfile();
     else viewOverview();
   } catch (e) {

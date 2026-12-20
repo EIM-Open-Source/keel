@@ -30,6 +30,32 @@ class Stage:
     index: int = 0
 
 
+SHARED_SCOPE = "business"
+LESSONS = {
+    "collection": "lessons",
+    "description": "The owner's preferences and corrections that apply to future work "
+    "(tone, words to avoid, formats they like). Save one when feedback would help next time.",
+    "key": None,
+    "shared": False,
+}
+
+
+@dataclass
+class MemoryCollection:
+    """One kind of thing an agent remembers between runs (declared under agent.memory)."""
+
+    collection: str
+    description: str
+    key: str | None = None  # name of the identifying field, e.g. "slug"; same key = replace
+    shared: bool = False  # True: stored for the whole business, every agent reads it
+
+    def scope(self, agent: str) -> str:
+        return SHARED_SCOPE if self.shared else agent
+
+    def as_dict(self) -> dict:
+        return {"collection": self.collection, "description": self.description, "key": self.key, "shared": self.shared}
+
+
 @dataclass
 class AgentSkill:
     name: str
@@ -38,6 +64,10 @@ class AgentSkill:
     instructions: str
     path: Path
     stages: list[Stage] = field(default_factory=list)
+    memory: list[MemoryCollection] = field(default_factory=list)
+
+    def memory_collection(self, name: str) -> MemoryCollection | None:
+        return next((m for m in self.memory if m.collection == name), None)
 
     def stage(self, name: str) -> Stage:
         for s in self.stages:
@@ -75,6 +105,17 @@ def load_skill(path: Path) -> AgentSkill:
             )
         )
 
+    memory = [MemoryCollection(**LESSONS)]
+    for entry in agent_meta.get("memory") or []:
+        if not isinstance(entry, dict) or not entry.get("collection") or not entry.get("description"):
+            raise ValueError(f"{path.name}: each agent.memory entry needs 'collection' and 'description'")
+        if entry["collection"] == "lessons":
+            continue  # every agent has lessons already
+        memory.append(MemoryCollection(
+            collection=str(entry["collection"]), description=str(entry["description"]),
+            key=entry.get("key"), shared=bool(entry.get("shared", False)),
+        ))
+
     return AgentSkill(
         name=meta["name"],
         title=agent_meta.get("title", meta["name"]),
@@ -82,6 +123,7 @@ def load_skill(path: Path) -> AgentSkill:
         instructions=body,
         path=path,
         stages=stages,
+        memory=memory,
     )
 
 

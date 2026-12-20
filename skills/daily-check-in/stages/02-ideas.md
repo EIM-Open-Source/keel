@@ -23,3 +23,7 @@ Produce:
 
    Ask the founder which ideas to hand off before writing this block; leave the rest as ideas.
 4. **Follow-ups for the founder** — personal to-dos that no agent should do (call someone, send an invoice).
+
+After approval, `remember` a 2–3 line summary in `check-ins` (key: today's date), any new
+customer quotes in `customer-voice`, and blog ideas that weren't handed off in the blog
+agent's `topic-ideas` (agent `blog-agent`).

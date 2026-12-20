@@ -42,6 +42,8 @@ Write:
    ```
 
 When the founder approves this stage, the profile is updated and the hand-offs go on the
-board. Tell them that before asking for approval.
+board. Tell them that before asking for approval. After approval, save the most useful
+customer quotes to `customer-voice` and the key findings (constraint, what works, decisions)
+to `insights` with `remember`, so every agent can use them.
 
 End with **Open questions** for the founder.

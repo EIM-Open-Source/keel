@@ -10,6 +10,13 @@ agent:
     - customer-journey
     - strengths
     - clarity-report
+  memory:
+    - collection: customer-voice
+      shared: true
+      description: Exact words customers use about their problems and the results they got (with who/when if known). Every agent uses these.
+    - collection: insights
+      shared: true
+      description: Things learned about the business — what works, what doesn't, the main constraint, decisions the owner made — with the date.
 ---
 
 # Clarity Agent

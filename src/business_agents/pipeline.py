@@ -52,6 +52,12 @@ class AgentRunner:
         profile = self.settings.business_profile()
         if profile:
             parts.append("# Business profile\n\n" + profile)
+        from .service import AgentService
+
+        known = AgentService(self.settings, source="cli").memory_context(self.agent)["known"]
+        if known:
+            lines = [f"## {name}\n" + "\n".join(f"- {i['content']}" for i in items) for name, items in known.items()]
+            parts.append("# What you remember from earlier runs\n\n" + "\n\n".join(lines))
         parts.append(
             "# How you are being run\n\n"
             "You are executing ONE stage at a time. Do only the current stage, using the brief and the "

@@ -5,6 +5,13 @@ agent:
   title: My New Agent
   stages:
     - first-stage
+  # What this agent remembers between runs (optional). No database changes needed: every agent
+  # stores memory in the same table, grouped by these collections. Every agent also has "lessons".
+  #   key:    field that identifies an entry; saving the same key again replaces it
+  #   shared: true = business-wide memory that every agent reads (e.g. customer-voice)
+  memory:
+    - collection: examples
+      description: What goes in this collection and when the agent should save to it.
 ---
 
 # My New Agent
@@ -24,3 +31,8 @@ must match the folder name) and describe the role here.
 | 1 | First stage | `stages/01-first-stage.md` | ... |
 
 After each stage, stop and present the result for review.
+
+## Memory
+
+At the start of each run the agent is given its memory (`memory.known`) and the collections it
+may save to. Save with `remember` when something will help future runs — and say so to the owner.

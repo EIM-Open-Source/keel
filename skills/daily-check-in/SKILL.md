@@ -6,6 +6,10 @@ agent:
   stages:
     - check-in
     - ideas
+  memory:
+    - collection: check-ins
+      key: date
+      description: One short summary per check-in (date as key) — what happened and what was decided. Lets the next check-in follow up.
 ---
 
 # Daily Check-in

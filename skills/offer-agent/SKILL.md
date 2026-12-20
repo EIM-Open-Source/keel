@@ -9,6 +9,11 @@ agent:
     - pricing
     - validation
     - offer-doc
+  memory:
+    - collection: offers
+      key: name
+      shared: true
+      description: The business's offers — name, who it's for, promise, price, status (idea / testing / selling / retired).
 ---
 
 # Offer Agent

@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import json
 from datetime import datetime, timedelta, timezone
 
 from .agents import on_stage_approved
 from .config import Settings
-from .skills import AgentSkill, discover_agents, load_orchestrator_instructions
+from .skills import SHARED_SCOPE, AgentSkill, MemoryCollection, discover_agents, load_orchestrator_instructions
 from .store import Store
 from .workspace import BRIEF, RunWorkspace
 
@@ -82,6 +83,7 @@ class AgentService:
             "description": a.description,
             "instructions": a.instructions,
             "stages": [{"name": s.name, "title": s.title} for s in a.stages],
+            "memory": [m.as_dict() for m in a.memory],
         }
 
     def orchestrator_instructions(self) -> str:
@@ -113,8 +115,75 @@ class AgentService:
             "agent": a.name,
             "agent_instructions": a.instructions,
             "business_profile": self.business_profile(),
+            "memory": self.memory_context(a),
             "next_stage": self._stage_payload(a, a.stages[0].name),
         }
+
+    # ------------------------------------------------------------------ memory
+    MEMORY_PER_COLLECTION = 15
+
+    def _collection(self, agent: str, collection: str) -> tuple[str, MemoryCollection]:
+        """Find where ``agent`` stores ``collection``: its own declaration, or a shared one."""
+        agents = self.agents()
+        a = self._agent(agent)
+        own = a.memory_collection(collection)
+        if own:
+            return own.scope(a.name), own
+        for other in agents.values():
+            shared = other.memory_collection(collection)
+            if shared and shared.shared:
+                return SHARED_SCOPE, shared
+        options = [m.collection for m in a.memory] + sorted(
+            {m.collection for o in agents.values() for m in o.memory if m.shared} - {m.collection for m in a.memory})
+        raise ServiceError(f"{agent} has no memory collection {collection!r}. Use one of: {', '.join(options)} "
+                           "(or declare a new one under agent.memory in its SKILL.md).")
+
+    def remember(self, agent: str, collection: str, content: str, key: str | None = None, data: dict | None = None,
+                 tags: str = "", run_id: int | None = None) -> dict:
+        scope, decl = self._collection(agent, collection)
+        if not content.strip():
+            raise ServiceError("A memory needs some content")
+        if decl.key and not (key or "").strip():
+            raise ServiceError(f"{collection} entries are identified by {decl.key!r}: pass it as key")
+        if run_id:
+            self._workspace(run_id)
+        saved = self.store.remember(scope, collection, content.strip(), key=(key or "").strip() or None,
+                                    data=json.dumps(data, ensure_ascii=False) if data else None, tags=tags, source_run_id=run_id)
+        return {**saved, "note": "Replaced the earlier entry with this key." if saved["created_at"] != saved["updated_at"] else "Saved."}
+
+    def recall(self, agent: str | None = None, collection: str | None = None, query: str = "", limit: int = 30) -> list[dict]:
+        scopes = [self._agent(agent).name, SHARED_SCOPE] if agent else None
+        return self.store.recall(scopes, collection or None, query or None, limit)
+
+    def forget(self, memory_id: int) -> dict:
+        try:
+            return {"forgotten": self.store.forget(int(memory_id))}
+        except KeyError as exc:
+            raise ServiceError(str(exc)) from exc
+
+    def memory_context(self, agent: AgentSkill) -> dict:
+        """What an agent is told at the start of a run: what it may remember, and what it already knows."""
+        shared = {m.collection: m for o in self.agents().values() for m in o.memory if m.shared}
+        collections = {m.collection: m for m in agent.memory} | {k: v for k, v in shared.items() if k not in {m.collection for m in agent.memory}}
+        known = {}
+        for name, decl in collections.items():
+            items = self.store.recall([decl.scope(agent.name)], name, None, self.MEMORY_PER_COLLECTION)
+            if items:
+                known[name] = [{"id": i["id"], "key": i["key"], "content": i["content"], "updated": i["updated_at"][:10]} for i in items]
+        return {
+            "collections": [m.as_dict() for m in collections.values()],
+            "known": known,
+            "how": "Use what you know here. Call remember(agent, collection, content, key) when you learn something "
+                   "worth keeping beyond this run (only with the owner's agreement for personal or sensitive details); "
+                   f"recall(...) to search older entries (only the latest {self.MEMORY_PER_COLLECTION} per collection are shown).",
+        }
+
+    def memory_overview(self) -> dict:
+        decls = []
+        for a in self.agents().values():
+            for m in a.memory:
+                decls.append({**m.as_dict(), "agent": a.name, "scope": m.scope(a.name)})
+        return {"collections": decls, "counts": self.store.memory_counts(), "recent": self.store.recall(limit=200)}
 
     # ------------------------------------------------------------------ hand-offs & the board
     def hand_off(self, agent: str, title: str, brief: str, why: str = "", from_run_id: int | None = None) -> dict:
@@ -258,6 +327,7 @@ class AgentService:
             "brief": ws.load(BRIEF) or "",
             "stages": stages,
             "next_stage": self._stage_payload(a, nxt) if (a and nxt) else None,
+            "memory": self.memory_context(a) if (a and nxt and run.status == "active") else None,
             "documents": self.store.list_documents(ws.run_id),
         }
 

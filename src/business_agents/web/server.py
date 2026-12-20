@@ -226,6 +226,12 @@ class Api:
             raise ApiError("Document is empty")
         return self._guard(self.service.save_document, run_id, name, content)
 
+    def memory(self) -> dict:
+        return self.service.memory_overview()
+
+    def forget(self, memory_id: int) -> dict:
+        return self._guard(self.service.forget, memory_id)
+
     def board(self) -> dict:
         return self.service.status_board()
 
@@ -401,6 +407,11 @@ def make_handler(api: Api):
                     return self._json(api.save_run_document(int(m.group(1)), b.get("name", ""), b.get("content", "")))
                 if method == "GET" and path == "/api/desktop":
                     return self._json(api.desktop_info())
+                if method == "GET" and path == "/api/memory":
+                    return self._json(api.memory())
+                m = re.fullmatch(r"/api/memory/(\d+)", path)
+                if method == "DELETE" and m:
+                    return self._json(api.forget(int(m.group(1))))
                 if method == "GET" and path == "/api/board":
                     return self._json(api.board())
                 m = re.fullmatch(r"/api/handoffs/(\d+)/dismiss", path)
@@ -446,6 +457,9 @@ def make_handler(api: Api):
 
         def do_POST(self):
             self._dispatch("POST")
+
+        def do_DELETE(self):
+            self._dispatch("DELETE")
 
     return Handler
 

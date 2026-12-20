@@ -173,3 +173,11 @@ a.bcard:hover { border-color: var(--accent); }
 .bempty { color: var(--muted); font-size: 13px; padding: 10px 4px; }
 .suggest { background: var(--blue-soft); border-radius: 8px; padding: 10px 14px; margin-top: 12px; display: grid; gap: 4px; max-width: 980px; }
 @media (max-width: 1100px) { .board { grid-template-columns: repeat(2, minmax(220px, 1fr)); } }
+
+/* memory */
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.mcoll { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
+.mcoll h4 { margin: 0 0 2px; display: flex; gap: 6px; align-items: center; }
+.mcoll > p { margin: 0 0 8px; }
+.mitems { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mitems li { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; font-size: 13.5px; border-top: 1px solid var(--line); padding-top: 6px; }

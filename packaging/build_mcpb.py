@@ -46,6 +46,9 @@ TOOLS = [
     ("hand_off", "Propose work for another agent"),
     ("start_handoff", "Start a proposed hand-off as a run"),
     ("dismiss_handoff", "Drop a proposed hand-off"),
+    ("remember", "Save something an agent should know in future runs"),
+    ("recall", "Search agent and business memory"),
+    ("forget", "Delete a memory entry"),
 ]
 
 

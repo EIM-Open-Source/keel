@@ -23,4 +23,11 @@ class EventHooks(AgentHooks):
         notes.append(f"✅ Event listing saved to {ws.ref} as event-listing.json")
         if stage.name == "publish":
             notes.append(f"Push it to your event platform with: business-agents publish-event {ws.run_id}")
+            if listing.get("name"):
+                when = str(listing.get("start_at") or "")[:10]
+                fmt = listing.get("format") or ""
+                ws.store.remember("event-agent", "past-events", f"{when} {listing['name']} ({fmt}) — {listing.get('summary', '')}".strip(),
+                                  key=f"{when} {listing['name']}".strip(), source_run_id=ws.run_id,
+                                  data=json.dumps({k: listing.get(k) for k in ("name", "start_at", "format", "capacity", "tags")}))
+                notes.append("🧠 Remembered in past-events")
         return notes

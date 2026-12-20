@@ -23,3 +23,5 @@ Produce:
    ```
 
 End with **Open questions** for the founder.
+
+After approval, `remember` the offer in `offers` (key: the offer name; status `testing`).

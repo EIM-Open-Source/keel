@@ -45,6 +45,11 @@ Agents work in parallel and report back through the board:
   proposes new work yourself. Approved stages that contain a ```handoffs block add them
   automatically, and a ```business-profile block updates the business profile.
 - New business? Suggest the clarity-agent interview first. Daily: the daily-check-in.
+
+Agents have memory that lasts between runs. start_run and get_run include it ("memory": the
+collections the agent may save to and the latest entries). Use it, and call remember when
+something will help future runs (an owner preference -> lessons; a customer quote ->
+customer-voice). recall searches older entries; forget removes one when the owner asks.
 If there is no business profile yet, offer to interview the owner and save it with
 save_business_profile. open_dashboard opens the local dashboard where they can watch runs and
 edit agents.
@@ -179,6 +184,40 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     def export_run(run_id: int) -> dict:
         """Write the latest version of every document in a run to a folder of markdown files."""
         return service.export_run(run_id)
+
+    # ------------------------------------------------------------------ memory
+    @server.tool()
+    @_reported
+    def remember(agent: str, collection: str, content: str, key: str = "", data: dict | None = None,
+                 tags: str = "", run_id: int | None = None) -> dict:
+        """Save something an agent should know in future runs.
+
+        Args:
+            agent: The agent this memory belongs to (e.g. "blog-agent"). Shared collections such as
+                customer-voice are stored for the whole business whichever agent saves them.
+            collection: One of the agent's memory collections (see start_run's memory.collections),
+                e.g. lessons, published-posts, speakers, customer-voice, insights, offers.
+            content: The memory itself, short and self-explanatory, in plain words.
+            key: Identifier for collections that have one (e.g. a slug or a person's name);
+                saving the same key again replaces the entry.
+            data: Optional structured details (JSON object).
+            tags: Optional comma-separated tags to help find it later.
+            run_id: The run this came from, if any.
+        """
+        return service.remember(agent, collection, content, key or None, data, tags, run_id)
+
+    @server.tool()
+    @_reported
+    def recall(agent: str = "", collection: str = "", query: str = "", limit: int = 30) -> list[dict]:
+        """Search memory. With agent: that agent's memory plus business-wide memory. query matches words
+        in the content, key or tags. Newest first."""
+        return service.recall(agent or None, collection or None, query, limit)
+
+    @server.tool()
+    @_reported
+    def forget(memory_id: int) -> dict:
+        """Delete one memory entry (when the owner asks, or it is wrong or out of date)."""
+        return service.forget(memory_id)
 
     # ------------------------------------------------------------------ the board
     @server.tool()

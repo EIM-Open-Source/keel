@@ -16,24 +16,66 @@ The markdown is the single source of truth: improve a stage file once and both w
 ## The agents
 
 ```
-                 ┌─────────────────────────┐
-  "Plan our      │  Business Orchestrator  │  understands the goal, picks specialists,
-   launch event" │  skills/business-…      │  writes their briefs, connects outputs
-                 └───────────┬─────────────┘
-              ┌──────────────┴──────────────┐
-   ┌──────────▼──────────┐       ┌──────────▼──────────┐
-   │     Blog Agent      │       │     Event Agent     │     … more agents
-   │ clarity → outline → │       │ concept → logistics │     (newsletter, sales,
-   │ draft → edit → SEO →│       │ → program/speakers →│      social, hiring, …)
-   │ media → publish →   │       │ listing → emails →  │
-   │ promote             │       │ promote → publish   │
-   └─────────────────────┘       └─────────────────────┘
+                        ┌──────────────────────────────┐
+   "What's going on?"   │    Business Orchestrator     │  reads the board, routes requests,
+   "Plan our launch"    │  (chief of staff)            │  starts hand-offs, reports back
+                        └──────────────┬───────────────┘
+                                       │ the board: waiting on you · hand-offs · in progress · done
+     ┌──────────────┬──────────────────┼──────────────────┬──────────────┐
+┌────▼─────┐  ┌─────▼──────┐     ┌─────▼─────┐      ┌─────▼─────┐  ┌─────▼─────┐
+│ Clarity  │  │ Daily      │     │  Offer    │      │   Blog    │  │   Event   │
+│ interview│  │ check-in   │     │  creation │      │   agent   │  │   agent   │
+└────┬─────┘  └─────┬──────┘     └─────▲─────┘      └─────▲─────┘  └─────▲─────┘
+     │ profile,     │ ideas            │                  │              │
+     └──hand-offs───┴──────────────────┴──────────────────┴──────────────┘
 ```
 
 | Agent | Stages | Ends with |
 |---|---|---|
+| `clarity-agent` | Founder interview: **Current state** → **Struggles** → **Outreach** (how customers find you, systems) → **Customer journey** → **Strengths** → **Clarity report** | Updated business profile + hand-offs (offer, blog, events) |
+| `daily-check-in` | **Check-in** (what happened, what's on your mind, what customers said) → **Ideas** | Hand-offs, mostly to the blog agent |
+| `offer-agent` | **Audience & problem** → **Offer core** → **Pricing** → **Validation** → **Offer doc** | One-page offer + launch hand-offs |
 | `blog-agent` | **Clarity** (what are customers asking, what are we working on, which topic) → **Outline** (tone, structure, sections, CTA) → **Draft** → **Edit** → **SEO** → **Media** (images + short video script) → **Publish** (platform-ready JSON) → **Promote** (social, email, 14-day plan) | `publish-package.json` + `<slug>.md` |
 | `event-agent` | **Concept** (goal, audience, virtual / in-person / hybrid) → **Logistics** (date, time zone, venue, capacity, budget) → **Program** (itinerary, run-of-show, speakers) → **Listing** (event page) → **Emails** (invite, reminders, speakers, follow-ups) → **Promote** → **Publish** (Luma-ready listing + checklists) | `event-listing.json` |
+
+### How agents work together: hand-offs and the board
+
+Each agent works on its own **run** (usually its own Claude conversation), so several can be in
+progress at once. They report back through **the board** (dashboard → Board, or ask Claude
+*"What's on my business agents board?"*):
+
+- **Hand-offs.** When an approved stage contains a ```` ```handoffs ```` block (a JSON list of
+  `{agent, title, brief, why}`), each item lands on the board as *proposed* work for that agent,
+  linked to the run it came from. The clarity report hands off to the offer, blog and event
+  agents; the daily check-in hands off post ideas. Start one with *"Start hand-off #3"* or
+  dismiss it.
+- **Profile updates.** An approved ```` ```business-profile ```` block replaces
+  `business-profile.md` (the previous version is kept in the run), so every agent picks up what
+  the clarity interview learned.
+- **The orchestrator** reads the board first: what's waiting for your review, which hand-off is
+  most valuable, and nudges such as "no check-in today".
+
+### Agent memory
+
+All agents share **one** `memories` table, so nobody adds tables when they add an agent.
+Each agent declares what it remembers in its `SKILL.md`:
+
+```yaml
+agent:
+  memory:
+    - collection: speakers
+      key: name              # same key = replace the entry (optional)
+      description: Speakers and partners — who, topic, whether they confirmed.
+    - collection: customer-voice
+      shared: true           # business-wide: every agent reads it
+      description: Exact words customers use about their problems.
+```
+
+Every agent also gets `lessons` (your preferences and corrections). At the start of each run the
+agent receives its collections and latest entries; Claude saves with `remember`, searches with
+`recall` and removes with `forget` (or use the dashboard's **Memory** page). Some memory is saved
+by code: published posts and events are remembered automatically. Entries are plain text
+(what agents read) plus optional JSON `data` for structured details.
 
 Every stage ends with **Open questions** — decisions only the business owner can make — and
 the agents never invent facts, quotes, stats or confirmed speakers.
@@ -229,6 +271,9 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [x] One-click Claude Desktop extension (.mcpb) and a Mac app (.dmg) so non-technical users skip the terminal
 - [ ] Signed + notarized Mac builds (needs an Apple Developer ID), Intel/universal build, Windows installer
 - [ ] Database migrations (Alembic) once the schema starts changing
+- [x] Clarity, offer and daily check-in agents; hand-offs + board; shared agent memory
+- [ ] Scheduled daily check-in (reminder from the Mac app or Claude scheduled tasks)
+- [ ] Memory search by meaning (embeddings) once memory grows past a few hundred entries
 - [ ] More agents: newsletter, social, webinar follow-up, case study, sales one-pager
 
 ## License

@@ -100,6 +100,26 @@ handoffs = Table(
 )
 
 
+memories = Table(
+    "memories",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    # Whose memory: an agent's name, or "business" for memory every agent reads.
+    Column("scope", String(100), nullable=False, index=True),
+    # What kind of thing, as declared in the agent's SKILL.md (agent.memory), e.g. published-posts.
+    Column("collection", String(100), nullable=False),
+    # Optional identity: saving again with the same key replaces the entry (e.g. a post's slug).
+    Column("key", String(300), nullable=True),
+    Column("content", Text, nullable=False),  # always human-readable: this is what agents see
+    Column("data", Text, nullable=True),  # optional JSON for structured details
+    Column("tags", String(500), nullable=False, default=""),
+    Column("source_run_id", Integer, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("scope", "collection", "key", name="uq_memory_key"),
+)
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -276,6 +296,67 @@ class Store:
 
     @staticmethod
     def _handoff_dict(row) -> dict:
+        d = dict(row)
+        d["created_at"], d["updated_at"] = _iso(d["created_at"]), _iso(d["updated_at"])
+        return d
+
+    # ------------------------------------------------------------------ memory
+    def remember(self, scope: str, collection: str, content: str, key: str | None = None, data: str | None = None,
+                 tags: str = "", source_run_id: int | None = None) -> dict:
+        """Add a memory, or replace the one with the same (scope, collection, key)."""
+        now = _now()
+        values = {"content": content, "data": data, "tags": tags or "", "source_run_id": source_run_id, "updated_at": now}
+        with self.engine.begin() as conn:
+            existing = None
+            if key:
+                existing = conn.execute(
+                    select(memories.c.id).where(memories.c.scope == scope, memories.c.collection == collection, memories.c.key == key)
+                ).scalar()
+            if existing:
+                conn.execute(update(memories).where(memories.c.id == existing).values(**values))
+                memory_id = existing
+            else:
+                memory_id = conn.execute(
+                    insert(memories).values(scope=scope, collection=collection, key=key or None, created_at=now, **values)
+                ).inserted_primary_key[0]
+            if source_run_id:
+                conn.execute(insert(events).values(run_id=source_run_id, kind="memory_saved",
+                                                   detail=f"{scope}/{collection}" + (f" [{key}]" if key else ""), created_at=now))
+        return self.get_memory(memory_id)
+
+    def get_memory(self, memory_id: int) -> dict:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(memories).where(memories.c.id == memory_id)).mappings().first()
+        if row is None:
+            raise KeyError(f"No memory #{memory_id}")
+        return self._memory_dict(row)
+
+    def recall(self, scopes: list[str] | None = None, collection: str | None = None, query: str | None = None,
+               limit: int = 50) -> list[dict]:
+        q = select(memories).order_by(memories.c.updated_at.desc(), memories.c.id.desc()).limit(limit)
+        if scopes:
+            q = q.where(memories.c.scope.in_(scopes))
+        if collection:
+            q = q.where(memories.c.collection == collection)
+        for word in (query or "").split():
+            pattern = f"%{word}%"
+            q = q.where(memories.c.content.ilike(pattern) | memories.c.key.ilike(pattern) | memories.c.tags.ilike(pattern))
+        with self.engine.connect() as conn:
+            return [self._memory_dict(r) for r in conn.execute(q).mappings()]
+
+    def forget(self, memory_id: int) -> dict:
+        memory = self.get_memory(memory_id)
+        with self.engine.begin() as conn:
+            conn.execute(memories.delete().where(memories.c.id == memory_id))
+        return memory
+
+    def memory_counts(self) -> list[dict]:
+        q = select(memories.c.scope, memories.c.collection, func.count().label("n")).group_by(memories.c.scope, memories.c.collection)
+        with self.engine.connect() as conn:
+            return [{"scope": r.scope, "collection": r.collection, "count": r.n} for r in conn.execute(q)]
+
+    @staticmethod
+    def _memory_dict(row) -> dict:
         d = dict(row)
         d["created_at"], d["updated_at"] = _iso(d["created_at"]), _iso(d["updated_at"])
         return d
