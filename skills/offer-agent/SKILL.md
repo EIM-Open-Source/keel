@@ -9,6 +9,7 @@ agent:
     - pricing
     - validation
     - offer-doc
+  tools: [fetch-page, search-workspace, csv-query]
   memory:
     - collection: offers
       key: name
@@ -65,3 +66,7 @@ After each stage, stop and present the result for review; move on only after app
 stage `save_stage_output`, then `approve_stage` or `request_revision`. The final stage
 includes a `handoffs` block (e.g. blog posts or a launch webinar), which goes on the board
 for the orchestrator when the founder approves it.
+
+## Tools
+
+Use `fetch-page` to look at competitors' or comparable offers the owner names (quote prices only from the page), `search-workspace` for the clarity report and customer quotes, and `csv-query` for real customer or sales data if the owner has added an export. Each tool's inputs and advice come with `start_run`; run them with `run_tool`.

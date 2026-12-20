@@ -70,6 +70,7 @@ def skill_summary(folder: Path, source: str = "local") -> dict:
         "source": source,
         "guide": read_guide(meta, (meta.get("agent") or {}).get("title") or folder.name.replace("-", " ").title()),
         "memory": [],
+        "tools": [],
         "file": f"{pre}{folder.name}/SKILL.md",
         "stages": [],
         "error": None,
@@ -78,6 +79,7 @@ def skill_summary(folder: Path, source: str = "local") -> dict:
         try:
             skill = load_skill(folder)
             info["memory"] = [m.as_dict() for m in skill.memory]
+            info["tools"] = skill.tools
             stage_files = {
                 parse_frontmatter(f.read_text(encoding="utf-8"))[0].get("name", f.stem): f.name
                 for f in sorted((folder / "stages").glob("*.md"))
@@ -280,6 +282,31 @@ class Api:
         except ServiceError as exc:
             raise ApiError(str(exc)) from exc
         raise ApiError("Unknown action", HTTPStatus.NOT_FOUND)
+
+    # -- tools
+    def tools(self) -> dict:
+        return {**self.service.list_tools(), "recent_runs": self.service.tool_runs(limit=15),
+                "destinations": self.service.tool_destinations()}
+
+    def tool(self, name: str) -> dict:
+        return self._guard(self.service.get_tool, name)
+
+    def tool_file(self, name: str, rel: str) -> dict:
+        return self._guard(self.service.read_tool_file, name, rel)
+
+    def run_tool(self, name: str, inputs: dict, confirm: bool) -> dict:
+        if not isinstance(inputs, dict):
+            raise ApiError("inputs must be an object")
+        try:
+            return self.service.run_tool(name, inputs, confirm)
+        except ServiceError as exc:  # a failed run is still an answer the page shows
+            return {"tool": name, "ok": False, "error": str(exc)}
+
+    def set_secret(self, name: str, value: str) -> dict:
+        try:
+            return self.service.set_secret(name, value)
+        except ServiceError as exc:
+            raise ApiError(str(exc)) from exc
 
     def memory(self) -> dict:
         return self.service.memory_overview()
@@ -493,6 +520,21 @@ def make_handler(api: Api):
                 m = re.fullmatch(r"/api/packs/(add|new|update|sync|remove)", path)
                 if method == "POST" and m:
                     return self._json(api.pack_action(m.group(1), self._body()))
+                if method == "GET" and path == "/api/tools":
+                    return self._json(api.tools())
+                m = re.fullmatch(r"/api/tools/([a-z0-9-]+)", path)
+                if method == "GET" and m:
+                    return self._json(api.tool(m.group(1)))
+                m = re.fullmatch(r"/api/tools/([a-z0-9-]+)/file", path)
+                if method == "GET" and m:
+                    return self._json(api.tool_file(m.group(1), q.get("path", "")))
+                m = re.fullmatch(r"/api/tools/([a-z0-9-]+)/run", path)
+                if method == "POST" and m:
+                    b = self._body()
+                    return self._json(api.run_tool(m.group(1), b.get("inputs") or {}, bool(b.get("confirm"))))
+                if method == "POST" and path == "/api/secrets":
+                    b = self._body()
+                    return self._json(api.set_secret(str(b.get("name", "")), str(b.get("value", ""))))
                 if method == "GET" and path == "/api/memory":
                     return self._json(api.memory())
                 m = re.fullmatch(r"/api/memory/(\d+)", path)

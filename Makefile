@@ -6,7 +6,7 @@ BIN    := $(VENV)/bin
 PROFILE := context/business-profile.md
 
 .DEFAULT_GOAL := help
-.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down packs pack-add pack-new pack-update deploy-aws deploy-gcp deploy-do mcpb app-dev app dmg icons clean distclean
+.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down packs pack-add pack-new pack-update tools tool-new tool-check deploy-aws deploy-gcp deploy-do mcpb app-dev app dmg icons clean distclean
 
 PG_URL := postgresql+psycopg://agents:agents@localhost:5432/keel
 
@@ -125,6 +125,17 @@ pack-new: ## Create a new pack repo: make pack-new DIR=~/Code/acme-agents NAME=a
 
 pack-update: ## Pull the latest version of every installed pack
 	@$(RUN) pack update
+
+# ---- Tools: what agents can do (docs/tools.md) -------------------------------------
+tools: ## List tools, their effects and missing secrets
+	@$(RUN) tool list
+
+tool-new: ## Start a new tool: make tool-new NAME=acme-crm-lookup [PACK=acme-agents] [HTTP=1]
+	@[ -n "$(NAME)" ] || { echo 'Usage: make tool-new NAME=<tool-name> [PACK=<pack>] [HTTP=1]'; exit 1; }
+	@$(RUN) tool new "$(NAME)" $(if $(PACK),--pack "$(PACK)") $(if $(HTTP),--http)
+
+tool-check: ## Check every tool (or NAME=...) for mistakes
+	@$(RUN) tool check $(NAME)
 
 # ---- Cloud: your own server on AWS, Google Cloud or DigitalOcean (see deploy/README.md) --
 # make deploy-aws                 create the server (DOMAIN=agents.example.com optional)

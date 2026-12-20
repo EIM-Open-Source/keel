@@ -51,6 +51,14 @@ agent packs — separate git repositories (often private, e.g. an agency's own a
 with add_pack; list_packs shows them. Only call sync_pack (commit + push) or new_pack when the
 owner clearly asks.
 
+Tools give agents abilities: reading web pages, searching what Keel already knows, querying the
+owner's spreadsheets, posting to Slack, and whatever else the owner or their packs add. start_run
+and get_agent list the tools an agent uses ("tools", with how to use each); list_keel_tools shows
+them all. Call run_tool with the tool's inputs. Tools marked effects "external" send or change
+something outside Keel: show the owner exactly what will be sent and pass confirm=true only after
+they say yes. If a tool needs a secret (API key), never ask for it in chat: the owner adds it in
+the dashboard (Tools page). The tool-builder agent creates new tools with the owner.
+
 Agents have memory that lasts between runs. start_run and get_run include it ("memory": the
 collections the agent may save to and the latest entries). Use it, and call remember when
 something will help future runs (an owner preference -> lessons; a customer quote ->
@@ -253,6 +261,58 @@ def build_server(settings: Settings | None = None) -> MCPServer:
             overwrite: Replace an existing agent with this name in the same destination.
         """
         return service.install_agent(destination, name, files, overwrite)
+
+    # ------------------------------------------------------------------ tools
+    @server.tool()
+    @_reported
+    def list_keel_tools(agent: str = "") -> dict:
+        """Keel's tools (built-in, the owner's own and from packs): what each does, its inputs, effects and
+        whether its secrets are set. Pass an agent name to see only the tools that agent uses."""
+        return service.list_tools(agent or None)
+
+    @server.tool()
+    @_reported
+    def get_tool(name: str) -> dict:
+        """One tool in full: description, inputs, effects, how to use it well, its files and recent runs."""
+        return service.get_tool(name)
+
+    @server.tool()
+    @_reported
+    def run_tool(name: str, inputs: dict | None = None, confirm: bool = False, run_id: int | None = None) -> dict:
+        """Run a Keel tool and return its output.
+
+        Args:
+            name: Tool name, e.g. "fetch-page" (see list_keel_tools).
+            inputs: The tool's inputs, e.g. {"url": "https://example.com"}.
+            confirm: Required for tools with effects "external" (they send or post something). Set it only
+                after showing the owner exactly what will be sent and getting a clear yes.
+            run_id: The run this is part of, if any (shows on the run's activity log).
+        """
+        return service.run_tool(name, inputs, confirm, run_id)
+
+    @server.tool()
+    @_reported
+    def validate_tool(name: str, files: dict[str, str]) -> dict:
+        """Check a new tool's files without installing it.
+
+        Args:
+            name: Tool name (= folder name), e.g. "acme-crm-lookup".
+            files: Relative path -> content, e.g. {"TOOL.md": "...", "tool.py": "..."}.
+        """
+        return service.validate_tool(name, files)
+
+    @server.tool()
+    @_reported
+    def install_tool(destination: str, name: str, files: dict[str, str], overwrite: bool = False) -> dict:
+        """Install a tool into "local" (My tools) or a pack's tools/ folder (see list_packs).
+
+        Args:
+            destination: "local" or a pack name.
+            name: Tool name (= folder name).
+            files: Relative path -> content (TOOL.md plus any code or data files).
+            overwrite: Replace an existing tool with this name in the same destination.
+        """
+        return service.install_tool(destination, name, files, overwrite)
 
     # ------------------------------------------------------------------ memory
     @server.tool()

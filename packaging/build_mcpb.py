@@ -56,6 +56,11 @@ TOOLS = [
     ("sync_pack", "Commit and push an agent pack's changes"),
     ("validate_agent", "Check a new agent's files"),
     ("install_agent", "Install a new agent locally or into a pack"),
+    ("list_keel_tools", "Tools agents can use, with inputs and effects"),
+    ("get_tool", "One tool in full, with recent runs"),
+    ("run_tool", "Run a tool (external ones need the owner's OK)"),
+    ("validate_tool", "Check a new tool's files"),
+    ("install_tool", "Install a new tool locally or into a pack"),
 ]
 
 
@@ -122,6 +127,7 @@ def stage(out: Path) -> Path:
     shutil.copy2(HERE / "mcpb" / ".mcpbignore", out / ".mcpbignore")
     res = out / "resources"
     shutil.copytree(ROOT / "skills", res / "skills", ignore=ignore)
+    shutil.copytree(ROOT / "tools", res / "tools", ignore=ignore)
     shutil.copytree(ROOT / "templates", res / "templates", ignore=ignore)
     (res / "context").mkdir()
     shutil.copy2(ROOT / "context" / "business-profile.example.md", res / "context")

@@ -35,6 +35,8 @@ class Settings:
                                   (default: ./runs, or <home>/exports in app mode)
       KEEL_CONTEXT_DIR business context, e.g. business-profile.md (default: <home>/context)
       KEEL_PACKS_DIR   installed agent packs (default: <home>/packs; see packs.py)
+      KEEL_TOOLS_DIR   your own tools (default: <home>/tools; see tools.py)
+      KEEL_FILES_DIR   files that tools may read, e.g. CSV exports (default: <home>/files)
     """
 
     model: str = field(default_factory=lambda: os.environ.get("KEEL_MODEL", "claude-opus-5-5"))
@@ -45,6 +47,8 @@ class Settings:
     runs_dir: Path = field(default_factory=lambda: _env_path("KEEL_RUNS_DIR", _default_runs_dir()))
     context_dir: Path = field(default_factory=lambda: _env_path("KEEL_CONTEXT_DIR", paths.home() / "context"))
     packs_dir: Path = field(default_factory=lambda: _env_path("KEEL_PACKS_DIR", paths.home() / "packs"))
+    tools_dir: Path = field(default_factory=lambda: _env_path("KEEL_TOOLS_DIR", paths.home() / "tools"))
+    files_dir: Path = field(default_factory=lambda: _env_path("KEEL_FILES_DIR", paths.home() / "files"))
     database_url: str = field(
         default_factory=lambda: os.environ.get("KEEL_DATABASE_URL")
         or f"sqlite:///{paths.database_file()}"
@@ -66,6 +70,12 @@ class Settings:
         from .packs import list_packs
 
         return [("local", self.skills_dir)] + [(p.name, p.skills_dir) for p in list_packs(self.packs_dir)[0]]
+
+    def tool_sources(self) -> list[tuple[str, Path]]:
+        """Where tools come from: your own (and the built-in) tools first, then every pack's tools/."""
+        from .packs import list_packs
+
+        return [("local", self.tools_dir)] + [(p.name, p.tools_dir) for p in list_packs(self.packs_dir)[0]]
 
     def business_profile(self) -> str:
         """Return the business profile text, or "" if none has been written yet."""

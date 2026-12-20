@@ -120,6 +120,23 @@ memories = Table(
 )
 
 
+# Every tool call (from an AI tool, the dashboard or the CLI): what ran, how it went, how long it took.
+tool_runs = Table(
+    "tool_runs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("tool", String(100), nullable=False, index=True),
+    Column("source", String(100), nullable=False, default="local"),  # where the tool came from
+    Column("caller", String(50), nullable=False, default="mcp"),  # mcp, ui, cli
+    Column("run_id", Integer, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True),
+    Column("ok", Integer, nullable=False),
+    Column("inputs", Text, nullable=False, default="{}"),  # JSON, cut to a few KB
+    Column("summary", Text, nullable=False, default=""),  # start of the output or the error
+    Column("duration_ms", Integer, nullable=False, default=0),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -360,3 +377,38 @@ class Store:
         d = dict(row)
         d["created_at"], d["updated_at"] = _iso(d["created_at"]), _iso(d["updated_at"])
         return d
+
+    # ------------------------------------------------------------------ tools
+    def log_tool_run(self, tool: str, source: str, caller: str, ok: bool, inputs: str, summary: str,
+                     duration_ms: int, run_id: int | None = None) -> int:
+        with self.engine.begin() as conn:
+            return conn.execute(insert(tool_runs).values(
+                tool=tool, source=source, caller=caller, ok=int(ok), inputs=inputs[:4000], summary=summary[:2000],
+                duration_ms=duration_ms, run_id=run_id, created_at=_now())).inserted_primary_key[0]
+
+    def list_tool_runs(self, tool: str | None = None, limit: int = 50) -> list[dict]:
+        q = select(tool_runs).order_by(tool_runs.c.id.desc()).limit(limit)
+        if tool:
+            q = q.where(tool_runs.c.tool == tool)
+        with self.engine.connect() as conn:
+            out = []
+            for r in conn.execute(q).mappings():
+                d = dict(r)
+                d["ok"], d["created_at"] = bool(d["ok"]), _iso(d["created_at"])
+                out.append(d)
+            return out
+
+    def search_documents(self, query: str, limit: int = 20) -> list[dict]:
+        """Latest version of each run document containing every word of ``query``."""
+        latest = (select(documents.c.run_id, documents.c.name, func.max(documents.c.version).label("v"))
+                  .group_by(documents.c.run_id, documents.c.name).subquery())
+        q = (select(documents.c.run_id, documents.c.name, documents.c.content, runs.c.agent, runs.c.title)
+             .join(latest, (documents.c.run_id == latest.c.run_id) & (documents.c.name == latest.c.name)
+                   & (documents.c.version == latest.c.v))
+             .join(runs, runs.c.id == documents.c.run_id)
+             .order_by(documents.c.run_id.desc()).limit(limit))
+        for word in query.split():
+            q = q.where(documents.c.content.ilike(f"%{word}%"))
+        with self.engine.connect() as conn:
+            return [dict(r) for r in conn.execute(q).mappings()]
+

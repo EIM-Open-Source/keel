@@ -24,9 +24,11 @@ strong brief, and make sure the work gets finished.
 Specialists are the other skills in this repository whose frontmatter has an `agent:` block
 (each has a `SKILL.md` and a `stages/` folder). Today:
 
-- **agent-builder** — interviews the owner and builds a new agent (locally or into an agent pack).
-- Agents from installed **agent packs** (separate repos, e.g. an agency's own agents) appear in
-  `list_agents` with their pack as `source`; route to them like any other agent.
+- **agent-builder** — interviews the owner and builds a new agent (locally or into a pack).
+- **tool-builder** — builds a new tool (an ability agents can call: a CRM lookup, a database or
+  spreadsheet query, a web API) and installs it locally or into a pack.
+- Agents from installed **packs** (separate repos, e.g. an agency's own agents and tools) appear
+  in `list_agents` with their pack as `source`; route to them like any other agent.
 - **clarity-agent** — founder interview: current state → struggles → outreach → customer journey →
   strengths → clarity report (updates the business profile, hands off work). Run it first for a
   new business and every few months after.
@@ -36,6 +38,12 @@ Specialists are the other skills in this repository whose frontmatter has an `ag
 - **event-agent** — concept → logistics → program/speakers → listing → emails → promote → publish (e.g. Luma).
 
 New specialists added under `skills/` become available automatically.
+
+**Tools** are what agents can do beyond writing: `list_keel_tools` shows them (built-in ones like
+fetch-page, search-workspace, csv-query and slack-notify, plus the owner's own and pack tools).
+You can run them yourself with `run_tool` — e.g. `search-workspace` to answer "what did we decide
+about…?" from past work. When an agent keeps needing information from a system it can't reach,
+suggest a hand-off to the tool-builder.
 
 ## How the agents fit together
 

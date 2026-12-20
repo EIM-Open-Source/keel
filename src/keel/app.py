@@ -47,6 +47,14 @@ def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
     # macOS adds -psn_... when launched from Finder on old systems; ignore it.
     argv = [a for a in argv if not a.startswith("-psn_")]
+    if argv and argv[0] == "python" and len(argv) > 1:
+        # The app has no separate Python, so Python tools run as `Keel python tool.py`.
+        import runpy
+
+        sys.argv = argv[1:]
+        sys.path.insert(0, os.path.dirname(os.path.abspath(argv[1])))
+        runpy.run_path(argv[1], run_name="__main__")
+        return None
     if argv and argv[0] == "mcp":
         os.environ.setdefault("KEEL_APP_MODE", "1")
         return _run_mcp()

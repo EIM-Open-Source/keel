@@ -12,6 +12,7 @@ agent:
     - media
     - publish
     - promote
+  tools: [fetch-page, search-workspace, slack-notify]
   memory:
     - collection: published-posts
       key: slug
@@ -85,3 +86,7 @@ the owner approves, or `request_revision` with their feedback. Resume earlier wo
 `list_runs` / `get_run`.
 
 Without those tools, present each stage in the conversation instead.
+
+## Tools
+
+Use `search-workspace` to find what the business already said on the topic (clarity reports, check-ins, past posts) before asking the owner, and `fetch-page` to read and quote sources accurately (always link them). When the post is approved and the owner wants it, `slack-notify` can tell the team, after they've seen the message. Each tool's inputs and advice come with `start_run`; run them with `run_tool`.

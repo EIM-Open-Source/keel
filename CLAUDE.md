@@ -24,8 +24,14 @@
   in SKILL.md instead of adding tables or columns per agent.
 - Agent packs (separate git repos of agents) install into the git-ignored `packs/`; never copy
   a pack's (possibly proprietary) agents into `skills/`. Spec: docs/agent-packs.md.
+- Tools (`tools/`, spec in docs/tools.md): one folder per tool with `TOOL.md` (+ code). Command
+  tools take JSON on stdin and print JSON; http tools are declared in TOOL.md. Declare
+  `effects` honestly (`external` = sends/changes anything outside Keel and needs confirm), and
+  `secrets` by name only — never put secret values in files or ask for them in chat. Built-in
+  tools use only the standard library (they must run in the Mac app). Agents list tools under
+  `agent.tools`; `tests/test_tools.py` checks every listed tool exists.
 - Agents come from several sources: use `settings.skill_sources()` / `discover_agents(...)`,
-  not `settings.skills_dir` alone, when listing agents.
+  not `settings.skills_dir` alone, when listing agents (tools: `settings.tool_sources()`).
 - Cloud servers (`deploy/`): Caddy does HTTPS, the dashboard password and the MCP token; the
   Python servers stay on 127.0.0.1. `KEEL_PUBLIC_URL` turns on server mode: anything
   that touches the local machine (Claude Desktop config, opening browsers, ~/Downloads) must call

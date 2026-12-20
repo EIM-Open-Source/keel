@@ -67,6 +67,7 @@ class AgentSkill:
     memory: list[MemoryCollection] = field(default_factory=list)
     source: str = "local"  # "local", or the name of the agent pack it came from
     guide: dict = field(default_factory=dict)  # how to talk to it (see read_guide)
+    tools: list[str] = field(default_factory=list)  # Keel tools it uses (agent.tools in SKILL.md)
 
     def memory_collection(self, name: str) -> MemoryCollection | None:
         return next((m for m in self.memory if m.collection == name), None)
@@ -118,6 +119,10 @@ def load_skill(path: Path) -> AgentSkill:
             key=entry.get("key"), shared=bool(entry.get("shared", False)),
         ))
 
+    tools = agent_meta.get("tools") or []
+    if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
+        raise ValueError(f"{path.name}: agent.tools is a list of tool names, e.g. [fetch-page, search-workspace]")
+
     title = agent_meta.get("title", meta["name"])
     return AgentSkill(
         name=meta["name"],
@@ -128,6 +133,7 @@ def load_skill(path: Path) -> AgentSkill:
         stages=stages,
         memory=memory,
         guide=read_guide(meta, title),
+        tools=[str(t) for t in tools],
     )
 
 

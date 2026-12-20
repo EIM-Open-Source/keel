@@ -78,7 +78,7 @@ def seed_home(target: Path | None = None, resources: Path | None = None) -> list
     target = target or home()
     resources = resources or resources_dir()
     added: list[str] = []
-    for sub in ("skills", "templates"):
+    for sub in ("skills", "tools", "templates"):
         src = resources / sub
         if not src.is_dir():
             continue
@@ -97,6 +97,7 @@ def seed_home(target: Path | None = None, resources: Path | None = None) -> list
         profile.write_text(text, encoding="utf-8")
         added.append("context/business-profile.md")
     (target / "data").mkdir(parents=True, exist_ok=True)
+    (target / "files").mkdir(parents=True, exist_ok=True)
     return added
 
 

@@ -10,6 +10,7 @@ agent:
     - customer-journey
     - strengths
     - clarity-report
+  tools: [search-workspace, csv-query]
   memory:
     - collection: customer-voice
       shared: true
@@ -78,3 +79,7 @@ Call `start_run` (agent `clarity-agent`). For each stage, have the conversation 
 is updated and the hand-offs appear on the board for the orchestrator (`get_status_board`).
 
 Without the tools, run the same interview in the conversation and give the report at the end.
+
+## Tools
+
+Before the interview, use `search-workspace` to see what Keel already knows, so you don't ask again. If the owner has dropped a customer or sales export into Keel's files folder, `csv-query` lets you check real numbers (who buys, from where) instead of relying on memory. Each tool's inputs and advice come with `start_run`; run them with `run_tool`.

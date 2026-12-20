@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -206,6 +208,110 @@ def cmd_pack(settings: Settings, args) -> int:
     return 0
 
 
+def _parse_inputs(raw: str | None, pairs: list[str]) -> dict:
+    inputs = json.loads(raw) if raw else {}
+    for pair in pairs:
+        key, _, value = pair.partition("=")
+        try:
+            inputs[key] = json.loads(value)  # numbers, true/false, lists, objects
+        except json.JSONDecodeError:
+            inputs[key] = value
+    return inputs
+
+
+def new_tool(settings: Settings, name: str, destination: str = "local", http: bool = False) -> Path:
+    """Copy templates/tool into a tools folder as a starting point."""
+    from . import paths
+    from .service import AgentService, ServiceError
+    from .tools import NAME_RE
+
+    if not NAME_RE.match(name):
+        raise ServiceError("Tool names are lowercase words with hyphens, e.g. acme-crm-lookup")
+    svc = AgentService(settings, source="cli")
+    dest = next((d for d in svc.tool_destinations() if d["id"] == destination), None)
+    if dest is None:
+        raise ServiceError(f"Unknown destination {destination!r}: use local or a pack name")
+    if name in svc.tools():
+        raise ServiceError(f"A tool named {name} already exists")
+    template = next(t for t in (paths.home() / "templates" / "tool", paths.resources_dir() / "templates" / "tool") if t.is_dir())
+    target = Path(dest["path"]) / name
+    target.mkdir(parents=True)
+    text = (template / "TOOL.md").read_text(encoding="utf-8")
+    text = text.replace("name: my-tool", f"name: {name}").replace("title: My tool", f"title: {name.replace('-', ' ').capitalize()}")
+    if http:  # swap the command for the commented http example
+        text = text.replace('command: ["{python}", "tool.py"]', "# command: [\"{python}\", \"tool.py\"]")
+        text = re.sub(r"# http:\n((?:#   .*\n)+)", lambda m: "http:\n" + m.group(1).replace("#   ", "  "), text)
+        text = text.replace("secrets: []", "secrets: [EXAMPLE_API_KEY]")
+        text = re.sub(r"inputs:\n.*?\n---", "inputs:\n  email:\n    type: string\n    description: The customer's email\n"
+                      "    required: true\n---", text, count=1, flags=re.S)
+    else:
+        shutil.copy2(template / "tool.py", target / "tool.py")
+    (target / "TOOL.md").write_text(text, encoding="utf-8")
+    return target
+
+
+def cmd_tool(settings: Settings, args) -> int:
+    import getpass
+
+    from . import tools as tools_mod
+    from .service import AgentService, ServiceError
+
+    svc = AgentService(settings, source="cli")
+    try:
+        if args.tool_cmd == "list":
+            info = svc.list_tools()
+            print(f"Tools folder: {info['tools_dir']}   Files for tools: {info['files_dir']}")
+            for t in info["tools"]:
+                missing = [n for n, ok in t["secrets_set"].items() if not ok]
+                flags = f"  [{t['source']}]" if t["source"] != "local" else ""
+                flags += f"  needs {', '.join(missing)}" if missing else ""
+                print(f"  {t['name']:<20} {t['effects']:<9} {t['title']}{flags}")
+            for problem in info["problems"]:
+                print(f"  ⚠️ {problem}")
+        elif args.tool_cmd == "show":
+            t = svc.get_tool(args.name)
+            print(f"{t['title']} ({t['name']}) — {t['kind']}, effects: {t['effects']}, from {t['source']}\n{t['description']}\n")
+            for i in t["inputs"]:
+                print(f"  {i['name']:<16} {i['type']:<8} {'required' if i['required'] else 'optional'}  {i['description']}")
+            for name, ok in t["secrets_set"].items():
+                print(f"  secret {name}: {'set' if ok else 'NOT SET — keel tool secret ' + name}")
+            print(f"\n{t['usage']}\n\nFolder: {t['path']}")
+            for problem in t["problems"]:
+                print(f"⚠️ {problem}")
+        elif args.tool_cmd == "run":
+            result = svc.run_tool(args.name, _parse_inputs(args.input, args.pairs), args.confirm)
+            print(json.dumps(result["output"], indent=2, ensure_ascii=False, default=str))
+            print(f"({result['duration_ms']} ms)", file=sys.stderr)
+        elif args.tool_cmd == "check":
+            problems: list[str] = []
+            tools = svc.tools(problems)
+            names = args.names or list(tools)
+            for name in names:
+                if name not in tools:
+                    problems.append(f"{name}: not found")
+                    continue
+                found = tools_mod.check_tool(tools[name].path)
+                problems += found
+                print(f"{'✅' if not found else '❌'} {name}")
+            for problem in problems:
+                print(f"  ⚠️ {problem}")
+            return 1 if problems else 0
+        elif args.tool_cmd == "new":
+            target = new_tool(settings, args.name, args.pack or "local", args.http)
+            print(f"✅ Created {target}. Edit TOOL.md{'' if args.http else ' and tool.py'}, then: keel tool check {args.name}")
+        elif args.tool_cmd == "secret":
+            value = "" if args.clear else getpass.getpass(f"Value for {args.name} (not shown): ")
+            svc.set_secret(args.name, value)
+            print(f"✅ {args.name} {'removed' if args.clear else 'saved'} in {tools_mod.secrets_file()}")
+        elif args.tool_cmd == "runs":
+            for r in svc.tool_runs(args.name):
+                print(f"  {r['created_at']}  {'✅' if r['ok'] else '❌'} {r['tool']:<18} {r['caller']:<4} {r['duration_ms']:>6} ms  {r['summary'][:70]}")
+    except (ServiceError, json.JSONDecodeError) as exc:
+        print(f"❌ {exc}")
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="keel", description="Skill-driven AI agents for business work.")
     sub = p.add_subparsers(dest="command", required=True)
@@ -275,6 +381,29 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--author", default="")
     n.add_argument("--license", default="Proprietary")
     pack.set_defaults(func=cmd_pack)
+
+    tool = sub.add_parser("tool", help="Tools: what agents can do (web pages, data, APIs, your own code)")
+    tsub = tool.add_subparsers(dest="tool_cmd", required=True)
+    tsub.add_parser("list", help="Show every tool, its effects and missing secrets")
+    t = tsub.add_parser("show", help="Show one tool: inputs, secrets, how to use it")
+    t.add_argument("name")
+    t = tsub.add_parser("run", help="Run a tool: keel tool run fetch-page url=https://example.com")
+    t.add_argument("name")
+    t.add_argument("pairs", nargs="*", metavar="key=value", help="inputs (values may be JSON)")
+    t.add_argument("--input", help="all inputs as a JSON object")
+    t.add_argument("--confirm", action="store_true", help="allow a tool that sends something outside Keel")
+    t = tsub.add_parser("check", help="Check tools for mistakes (all, or the ones named)")
+    t.add_argument("names", nargs="*")
+    t = tsub.add_parser("new", help="Start a new tool from the template")
+    t.add_argument("name", help="e.g. acme-crm-lookup")
+    t.add_argument("--pack", help="create it in this pack instead of your own tools")
+    t.add_argument("--http", action="store_true", help="a web API call with no code")
+    t = tsub.add_parser("secret", help="Set a secret a tool needs (asked for without showing it)")
+    t.add_argument("name", help="e.g. SLACK_WEBHOOK_URL")
+    t.add_argument("--clear", action="store_true", help="remove it")
+    t = tsub.add_parser("runs", help="Recent tool runs")
+    t.add_argument("name", nargs="?")
+    tool.set_defaults(func=cmd_tool)
 
     pkg = sub.add_parser("package-skills", help="Zip each skill for upload to Claude Desktop / Claude.ai")
     pkg.add_argument("--out", default="dist/skills")

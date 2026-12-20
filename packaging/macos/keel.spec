@@ -13,6 +13,7 @@ APP = "Keel"
 
 datas = [
     (str(ROOT / "skills"), "skills"),
+    (str(ROOT / "tools"), "tools"),
     (str(ROOT / "templates"), "templates"),
     (str(ROOT / "context" / "business-profile.example.md"), "context"),
     (str(ROOT / "src" / "keel" / "web" / "static"), "keel/web/static"),
@@ -22,6 +23,8 @@ hiddenimports = (
     + collect_submodules("mcp", filter=lambda name: not name.startswith("mcp.cli"))
     + collect_submodules("sqlalchemy.dialects.sqlite")
     + ["webview"]
+    # standard-library modules that Python tools (run by the app itself) commonly use
+    + ["csv", "html.parser", "urllib.request", "urllib.parse", "sqlite3", "zipfile", "email", "xml.etree.ElementTree"]
 )
 if sys.platform == "darwin":
     datas += collect_data_files("webview")

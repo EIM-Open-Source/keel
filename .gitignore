@@ -15,3 +15,7 @@ data/
 # Installed agent packs (separate repos, possibly proprietary) — never commit them here
 packs/
 .pytest-Caddyfile
+
+# Tool secrets and the files tools read (never commit these)
+secrets.env
+files/

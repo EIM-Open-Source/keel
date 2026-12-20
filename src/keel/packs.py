@@ -1,13 +1,17 @@
-"""Agent packs: agents that live in their own git repository (open source or private).
+"""Packs: agents and tools that live in their own git repository (open source or private).
 
 A pack is a folder — normally a git repo — laid out like this::
 
     acme-agents/
       agent-pack.yaml          # name, title, description, version, author, license
-      skills/
+      skills/                  # agents (optional)
         acme-linkedin-agent/
           SKILL.md             # same format as the built-in agents
           stages/01-....md
+      tools/                   # tools (optional)
+        acme-crm-lookup/
+          TOOL.md              # same format as the built-in tools (see tools.py)
+          tool.py
       README.md
 
 Packs are installed into the packs folder (``<home>/packs``, git-ignored in this repo) either
@@ -16,7 +20,7 @@ copy on disk (``add_pack("/path/to/acme-agents")``). Their agents then appear ne
 built-in ones. Cloning uses the computer's own git credentials, so private repos work without
 this project ever seeing a token.
 
-Runs, memory and the board stay in the local database: a pack only holds agent definitions.
+Runs, memory and the board stay in the local database: a pack only holds agent and tool definitions.
 """
 
 from __future__ import annotations
@@ -55,6 +59,10 @@ class Pack:
     def skills_dir(self) -> Path:
         return self.path / "skills"
 
+    @property
+    def tools_dir(self) -> Path:
+        return self.path / "tools"
+
     def info(self) -> dict:
         return {
             "name": self.name,
@@ -66,6 +74,7 @@ class Pack:
             "path": str(self.path.resolve()),
             "linked": self.linked,
             "agents": sorted(p.parent.name for p in self.skills_dir.glob("*/SKILL.md")),
+            "tools": sorted(p.parent.name for p in self.tools_dir.glob("*/TOOL.md")),
             "git": git_status(self.path),
         }
 
@@ -125,8 +134,8 @@ def load_pack(path: Path) -> Pack:
         raise PackError(f"{manifest}: 'name' must be lowercase words with hyphens, e.g. acme-agents")
     if name == LOCAL:
         raise PackError(f"{manifest}: 'local' is reserved")
-    if not (path / "skills").is_dir():
-        raise PackError(f"{path} has no skills/ folder")
+    if not (path / "skills").is_dir() and not (path / "tools").is_dir():
+        raise PackError(f"{path} has no skills/ or tools/ folder")
     return Pack(
         name=name,
         title=str(meta.get("title") or name),
@@ -249,7 +258,7 @@ def sync_pack(packs_dir: Path, name: str, message: str) -> str:
 
 PACK_README = """# {title}
 
-An agent pack for [Keel](https://github.com/EIM-Open-Source/keel).
+A pack of agents and tools for [Keel](https://github.com/EIM-Open-Source/keel).
 
 {description}
 
@@ -267,8 +276,9 @@ repository works for anyone who can clone it.
 - `agent-pack.yaml` — the pack's name, title, version and license
 - `skills/<agent-name>/SKILL.md` — one folder per agent (same format as the built-in agents)
 - `skills/<agent-name>/stages/NN-<stage>.md` — the agent's stages
+- `tools/<tool-name>/TOOL.md` (+ code) — one folder per tool (same format as Keel's built-in tools)
 
-Agent names must be unique across every pack you install, so prefix them (e.g. `{prefix}-...`).
+Agent and tool names must be unique across every pack you install, so prefix them (e.g. `{prefix}-...`).
 """
 
 
@@ -282,6 +292,8 @@ def new_pack(path: Path, name: str, title: str = "", description: str = "", auth
         raise PackError(f"{path} already exists and is not empty")
     (path / "skills").mkdir(parents=True, exist_ok=True)
     (path / "skills" / ".gitkeep").write_text("")
+    (path / "tools").mkdir(exist_ok=True)
+    (path / "tools" / ".gitkeep").write_text("")
     manifest = {"name": name, "title": title or name.replace("-", " ").title(), "description": description,
                 "version": "0.1.0", "author": author, "license": license}
     (path / PACK_FILE).write_text(yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8")

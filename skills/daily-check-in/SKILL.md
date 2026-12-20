@@ -6,6 +6,7 @@ agent:
   stages:
     - check-in
     - ideas
+  tools: [search-workspace]
   memory:
     - collection: check-ins
       key: date
@@ -54,3 +55,7 @@ founder) starts them when there is time — they don't all have to happen today.
 
 `start_run` with agent `daily-check-in` and a title like "Check-in 2026-03-14", then
 `save_stage_output` / `approve_stage` per stage.
+
+## Tools
+
+Use `search-workspace` to connect today's news to earlier check-ins, offers and posts ("this is the third time a customer mentioned onboarding"). Each tool's inputs and advice come with `start_run`; run them with `run_tool`.

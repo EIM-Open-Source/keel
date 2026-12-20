@@ -42,6 +42,10 @@ the person may not be technical.
 - **Reuse what exists.** Call `list_agents` first. Hand off to existing agents (blog, events,
   offers…) instead of rebuilding them, and read shared memory (customer-voice, insights,
   offers) instead of re-asking.
+- **Abilities are tools.** If the agent needs to reach something outside the conversation
+  (a CRM, a spreadsheet, a website, an API), check `list_keel_tools` and list what fits under
+  `agent.tools`. If nothing fits, propose a hand-off to the **tool-builder** agent to make it,
+  rather than telling the agent to "look it up" with no way to do so.
 - **Their expertise, written down.** The best agents capture the agency's own method:
   checklists, templates, examples of great work, words they never use. Ask for them.
 - **Never invent facts in the agent's instructions** (fake statistics, client names).
@@ -67,6 +71,7 @@ agent:
     - angle
     - draft
     - polish
+  tools: [fetch-page, acme-crm-lookup] # optional: Keel tools it uses (see list_keel_tools)
   memory:                            # optional: what it remembers between runs ("lessons" is automatic)
     - collection: posted-topics
       key: topic                     # optional: same key replaces the entry

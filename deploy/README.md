@@ -106,7 +106,22 @@ make deploy-do CMD=down          # delete the server AND its data (asks you to t
 3. Run `sudo keel-set-domain agents.example.com you@example.com` on the server (or
    set `DOMAIN=` when you create it). HTTPS certificates are renewed automatically.
 
-## Private agent packs on the server
+## Tools on the server
+
+Tools run on the server, so they work the same from every connected app. API keys for tools
+(e.g. `SLACK_WEBHOOK_URL`) go in the dashboard: **Tools → the tool → Secrets**. They're saved in
+`/var/lib/keel/secrets.env`, readable only by the service. To give `csv-query` a spreadsheet,
+copy the CSV into the files folder:
+
+```bash
+scp customers.csv <user>@<server>:/tmp/ && ssh <user>@<server> \
+  'sudo install -o keel -g keel -m 640 /tmp/customers.csv /var/lib/keel/files/'
+```
+
+New built-in tools arrive with `keel-update`; your own and your packs' tools are never
+overwritten.
+
+## Private packs (agents and tools) on the server
 
 The server installs packs over git like your laptop does, so a private pack repo needs a key the
 server can use. Create a read-only **deploy key** on the server and add it to the pack repo

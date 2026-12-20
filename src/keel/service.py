@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from .agents import on_stage_approved
 from .config import Settings
 from . import packs as packs_mod
+from . import tools as tools_mod
 from .skills import SHARED_SCOPE, AgentSkill, MemoryCollection, discover_agents, load_orchestrator_instructions, load_skill
 from .store import Store
 from .workspace import BRIEF, RunWorkspace
@@ -90,6 +91,7 @@ class AgentService:
             "stages": [{"name": s.name, "title": s.title} for s in a.stages],
             "memory": [m.as_dict() for m in a.memory],
             "guide": a.guide,
+            "tools": self.tools_for(a),
         }
 
     def orchestrator_instructions(self) -> str:
@@ -122,6 +124,7 @@ class AgentService:
             "agent_instructions": a.instructions,
             "business_profile": self.business_profile(),
             "memory": self.memory_context(a),
+            "tools": self.tools_for(a),
             "next_stage": self._stage_payload(a, a.stages[0].name),
         }
 
@@ -223,6 +226,9 @@ class AgentService:
         existing = self.agents().get(name)
         warnings = [f"An agent named {name} already exists (from {existing.source}); installing will need overwrite=true "
                     "in the same destination, or pick another name."] if existing else []
+        if skill:
+            known = self.tools()
+            warnings += [f"agent.tools lists {t!r}, which is not installed (see list_keel_tools)" for t in skill.tools if t not in known]
         return {
             "ok": not problems,
             "problems": problems,
@@ -255,6 +261,156 @@ class AgentService:
                               f"(with the owner's OK) to commit and push it.")
         return {"installed": name, "title": skill.title, "destination": destination, "path": str(target),
                 "stages": [s.name for s in skill.stages], "next_steps": next_steps}
+
+    # ------------------------------------------------------------------ tools
+    _TOOL_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?\.(md|py|js|mjs|ts|sh|json|txt|ya?ml|toml|csv)$")
+
+    def tools(self, problems: list[str] | None = None) -> dict[str, tools_mod.Tool]:
+        return tools_mod.discover_tools(self.settings.tool_sources(), problems)
+
+    def _tool(self, name: str) -> tools_mod.Tool:
+        tools = self.tools()
+        if name not in tools:
+            raise ServiceError(f"Unknown tool {name!r}. Available: {', '.join(tools) or 'none'}")
+        return tools[name]
+
+    def tools_for(self, agent: AgentSkill) -> list[dict]:
+        """The tools an agent declares (agent.tools), with how to use them."""
+        tools = self.tools()
+        out = []
+        for name in agent.tools:
+            if name in tools:
+                t = tools[name]
+                out.append({**t.summary(), "usage": t.usage, "ready": not tools_mod.missing_secrets(t)})
+            else:
+                out.append({"name": name, "missing": True, "note": "Not installed; add it or its pack (list_keel_tools)."})
+        return out
+
+    def list_tools(self, agent: str | None = None) -> dict:
+        problems: list[str] = []
+        tools = self.tools(problems)
+        used_by: dict[str, list[str]] = {}
+        for a in self.agents().values():
+            for name in a.tools:
+                used_by.setdefault(name, []).append(a.name)
+        if agent:
+            wanted = set(self._agent(agent).tools)
+            tools = {n: t for n, t in tools.items() if n in wanted}
+        return {
+            "tools": [{**t.summary(), "secrets_set": tools_mod.secret_status(t.secrets), "used_by": used_by.get(n, [])}
+                      for n, t in tools.items()],
+            "problems": problems,
+            "tools_dir": str(self.settings.tools_dir),
+            "files_dir": str(self.settings.files_dir),
+        }
+
+    def get_tool(self, name: str) -> dict:
+        t = self._tool(name)
+        files = sorted(str(p.relative_to(t.path)) for p in t.path.rglob("*")
+                       if p.is_file() and "__pycache__" not in p.parts and not p.name.startswith("."))
+        return {**t.details(), "secrets_set": tools_mod.secret_status(t.secrets), "files": files,
+                "problems": tools_mod.check_tool(t.path),
+                "recent_runs": self.store.list_tool_runs(tool=name, limit=10)}
+
+    def read_tool_file(self, name: str, rel: str) -> dict:
+        t = self._tool(name)
+        path = (t.path / rel).resolve()
+        if t.path.resolve() not in path.parents or not path.is_file():
+            raise ServiceError(f"{name} has no file {rel!r}")
+        return {"tool": name, "file": rel, "content": path.read_text(encoding="utf-8", errors="replace")[:200_000]}
+
+    def run_tool(self, name: str, inputs: dict | None = None, confirm: bool = False, run_id: int | None = None) -> dict:
+        t = self._tool(name)
+        try:
+            result, ms = tools_mod.timed_run(t, inputs, self.settings, confirm)
+        except tools_mod.ToolError as exc:
+            self.store.log_tool_run(name, t.source, self.source, False, json.dumps(inputs or {}, default=str),
+                                    str(exc), getattr(exc, "duration_ms", 0), run_id)
+            raise ServiceError(str(exc)) from exc
+        summary = json.dumps(result["output"], ensure_ascii=False, default=str)
+        self.store.log_tool_run(name, t.source, self.source, True, json.dumps(inputs or {}, default=str),
+                                summary[:2000], ms, run_id)
+        if run_id:
+            try:
+                self.store.log(int(run_id), "tool", f"{name} ({ms} ms)")
+            except Exception:
+                pass
+        return {"tool": name, **result, "duration_ms": ms}
+
+    def tool_runs(self, name: str | None = None, limit: int = 50) -> list[dict]:
+        return self.store.list_tool_runs(tool=name or None, limit=limit)
+
+    def set_secret(self, name: str, value: str) -> dict:
+        try:
+            tools_mod.set_secret(name, value)
+        except tools_mod.ToolError as exc:
+            raise ServiceError(str(exc)) from exc
+        return {"secret": name, "set": bool(value)}
+
+    def tool_destinations(self) -> list[dict]:
+        out = [{"id": "local", "title": "My tools", "path": str(self.settings.tools_dir)}]
+        for p in self._packs()[0]:
+            out.append({"id": p.name, "title": p.title, "path": str(p.tools_dir.resolve())})
+        return out
+
+    def _build_tool_in_temp(self, name: str, files: dict[str, str]) -> tuple[Path, list[str]]:
+        tmp = Path(tempfile.mkdtemp(prefix="tool-")) / name
+        problems = []
+        if not tools_mod.NAME_RE.match(name or ""):
+            problems.append("Tool name must be lowercase words with hyphens, e.g. acme-crm-lookup")
+        if "TOOL.md" not in files:
+            problems.append("files must include TOOL.md")
+        for rel, content in files.items():
+            if not self._TOOL_FILE_RE.match(rel):
+                problems.append(f"{rel!r}: use plain file names (one folder deep at most) with a code, text or data extension")
+            elif len(content.encode()) > 200_000:
+                problems.append(f"{rel}: too large (200 KB max)")
+        if problems:
+            return tmp, problems
+        for rel, content in files.items():
+            target = tmp / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content.rstrip() + "\n", encoding="utf-8")
+        return tmp, tools_mod.check_tool(tmp)
+
+    def validate_tool(self, name: str, files: dict[str, str]) -> dict:
+        tmp, problems = self._build_tool_in_temp(name, files)
+        tool = None
+        if not problems:
+            tool = tools_mod.load_tool(tmp).summary()
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+        existing = self.tools().get(name)
+        warnings = [f"A tool named {name} already exists (from {existing.source})."] if existing else []
+        return {"ok": not problems, "problems": problems, "warnings": warnings, "tool": tool}
+
+    def install_tool(self, destination: str, name: str, files: dict[str, str], overwrite: bool = False) -> dict:
+        dest = next((d for d in self.tool_destinations() if d["id"] == destination), None)
+        if dest is None:
+            raise ServiceError(f"Unknown destination {destination!r}. Use one of: "
+                               f"{', '.join(d['id'] for d in self.tool_destinations())}")
+        tmp, problems = self._build_tool_in_temp(name, files)
+        try:
+            if problems:
+                raise ServiceError("Not installed: " + "; ".join(problems))
+            existing = self.tools().get(name)
+            if existing and (existing.source != destination or not overwrite):
+                raise ServiceError(f"A tool named {name} already exists in {existing.source}. "
+                                   "Choose another name, or pass overwrite=true to replace it in the same destination.")
+            target = Path(dest["path"]) / name
+            if target.exists():
+                shutil.rmtree(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(tmp, target)
+        finally:
+            shutil.rmtree(tmp.parent, ignore_errors=True)
+        tool = tools_mod.load_tool(target)
+        next_steps = [f"Try it: run_tool {name} with sample inputs."]
+        if tool.secrets:
+            next_steps.append(f"The owner adds {', '.join(tool.secrets)} in the dashboard (Tools → {name}).")
+        next_steps.append("List it under agent.tools in the SKILL.md of each agent that should use it.")
+        if destination != "local":
+            next_steps.append(f"Saved in the {destination} pack but not shared yet: sync_pack (with the owner's OK).")
+        return {"installed": name, "destination": destination, "path": str(target), "next_steps": next_steps}
 
     # ------------------------------------------------------------------ memory
     MEMORY_PER_COLLECTION = 15

@@ -1,9 +1,9 @@
-# Agent packs
+# Packs: agents and tools from other repositories
 
-An **agent pack** is a git repository of agents that lives outside this project — your own
-agents, an agency's proprietary agents, or a community collection. Packs are installed next to
-the built-in agents, so their agents show up in Claude Desktop, the dashboard, the board and
-memory, while their files stay in (and are versioned by) their own repository.
+A **pack** is a git repository of agents and/or [tools](tools.md) that lives outside this
+project — your own, an agency's proprietary ones, or a community collection. Packs are installed
+next to the built-in agents and tools, so they show up in Claude Desktop, the dashboard, the
+board and memory, while their files stay in (and are versioned by) their own repository.
 
 ```
 open source (this repo)              private (the agency's repo)
@@ -14,6 +14,10 @@ keel/                     acme-agents/
                                             SKILL.md
                                             stages/01-angle.md …
                                             reference/acme-method.md
+                                        tools/
+                                          acme-crm-lookup/
+                                            TOOL.md
+                                            tool.py
 ```
 
 `packs/` is git-ignored here, so a proprietary pack can never be committed to the open-source
@@ -32,6 +36,10 @@ acme-agents/
       stages/NN-<stage>.md
       reference/*.md        (optional: method, checklists, tone guide)
       examples/*.md         (optional: examples of great output)
+  tools/                    (optional: a pack can hold agents, tools or both)
+    <tool-name>/
+      TOOL.md               (same format as the built-in tools: docs/tools.md)
+      tool.py               (command tools; http tools need only TOOL.md)
 ```
 
 `agent-pack.yaml`:

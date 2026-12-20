@@ -130,7 +130,7 @@ function renderSidebar() {
   for (const a of fromPacks) (bySource[a.source] ??= []).push(a);
   $("#side-packs").innerHTML = Object.entries(bySource).map(([src, list]) =>
     `<div class="side-label">Pack: ${esc(src)}</div><ul>${list.map(link).join("")}</ul>`).join("")
-    + `<ul><li><a href="#/packs" data-nav="packs" class="side-packs-link">⊕ Agent packs<small>bring in agents from other repos</small></a></li></ul>`;
+    + `<ul><li><a href="#/packs" data-nav="packs" class="side-packs-link">⊕ Packs<small>agents and tools from other repos</small></a></li></ul>`;
   $("#side-other").innerHTML = others().map(link).join("");
   $("#side-other-label").hidden = others().length === 0;
 }
@@ -342,8 +342,8 @@ function viewServerConnect(info) {
   const json = JSON.stringify({ mcpServers: { "keel": { url: info.mcp_url, headers: { Authorization: "Bearer <token>" } } } }, null, 2);
   const dl = state.skills.map((s) => dlLink(s.name, `⬇ ${esc(s.name)}.zip`, "btn small")).join(" ");
   $("#main").innerHTML = `
-    <h1>Connect AI tools to this server</h1>
-    <p class="muted" style="max-width:840px">This Keel server runs at <code>${esc(info.public_url)}</code>. Every tool you connect shares the same agents, runs, board and memory.
+    <h1>Connect AI apps to this server</h1>
+    <p class="muted" style="max-width:840px">This Keel server runs at <code>${esc(info.public_url)}</code>. Every app you connect shares the same agents, tools, runs, board and memory.
       The token is like a password: anyone with it can use and change your agents. To change it, run <code>sudo keel-rotate-token</code> on the server.</p>
     <div class="option"><h3>Token</h3><p>${secret(info.mcp_token)}</p></div>
     <div class="option"><h3>Claude Desktop / claude.ai <span class="tag">easiest</span></h3>
@@ -404,7 +404,7 @@ async function viewDesktop() {
 
     <div class="option"><h3>Other AI tools (MCP)</h3>
       <p>The agents are an <strong>MCP server</strong>, the open standard many AI tools use to connect to tools and data, so Claude Desktop isn't the only option.
-        Every tool shares the same agents, runs, board and memory on this computer.</p>
+        Every app shares the same agents, tools, runs, board and memory on this computer.</p>
       <ul>
         <li><strong>Claude Code</strong> — ${info.app_mode ? "add the server with the JSON below" : "already configured in this folder's <code>.mcp.json</code>"}.</li>
         <li><strong>OpenAI Codex</strong> (CLI / IDE extension) — add this to <code>~/.codex/config.toml</code>:<pre class="cmd">${esc(info.codex_snippet)}</pre></li>
@@ -437,6 +437,7 @@ function guideCard(skill, { compact = false } = {}) {
           ${g.bring?.length ? `<h4>Have this ready</h4><ul class="small">${g.bring.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
           ${!compact && skill.stages?.length ? `<h4>What happens</h4><ol class="small">${skill.stages.map((st) => `<li>${esc(st.title)}</li>`).join("")}</ol>
             <p class="muted small">After each step Claude shows you the result and waits: say <em>“approve”</em> or tell it what to change.</p>` : ""}
+          ${skill.tools?.length ? `<h4>Tools it uses</h4><p class="small">${skill.tools.map((t) => `<a class="chip tool-chip" href="#/tools/${esc(t)}">⚙ ${esc(t)}</a>`).join(" ")}</p>` : ""}
           ${remembers.length ? `<h4>It remembers</h4><p class="small">${remembers.map((m) => `<span class="chip" title="${esc(m.description)}">${esc(m.collection)}${m.shared ? " · shared" : ""}</span>`).join(" ")} <span class="muted">+ your feedback (lessons)</span></p>` : ""}
         </div>
       </div>
@@ -479,6 +480,7 @@ async function viewPacks() {
       ${k.description ? `<p class="muted">${esc(k.description)}</p>` : ""}
       <p class="small"><code>${esc(k.path)}</code>${k.git ? ` · ${k.git.remote ? `<code>${esc(k.git.remote)}</code>` : "no remote"} · branch ${esc(k.git.branch || "?")}${k.git.changed_files ? ` · <strong>${k.git.changed_files} unsynced change(s)</strong>` : " · in sync locally"}` : " · not a git repo"}</p>
       <p>${k.agents.length ? k.agents.map((a) => `<a class="chip" href="#/skill/${esc(a)}">${esc(a)}</a>`).join(" ") : `<span class="muted">No agents yet — ask Claude to “build a new agent” and pick this pack.</span>`}</p>
+      ${(k.tools || []).length ? `<p>${k.tools.map((x) => `<a class="chip tool-chip" href="#/tools/${esc(x)}">⚙ ${esc(x)}</a>`).join(" ")}</p>` : ""}
       <div class="toolbar">
         ${k.git?.remote ? `<button class="btn small" onclick="packAction('update','${k.name}')">⟳ Pull updates</button>` : ""}
         ${k.git ? `<button class="btn small" onclick="syncPack('${k.name}')">⇪ Commit & push</button>` : ""}
@@ -486,10 +488,10 @@ async function viewPacks() {
       </div>
     </div>`;
   $("#main").innerHTML = `
-    <h1>Agent packs</h1>
-    <p class="muted" style="max-width:820px">A pack is a separate git repository of agents — yours, an agency's, or a community one — with an
-      <code>agent-pack.yaml</code> and a <code>skills/</code> folder. Installed packs live in <code>${esc(p.packs_dir)}</code> (kept out of this repository),
-      and their agents appear alongside the built-in ones. Private repositories work: cloning uses this computer's git login.</p>
+    <h1>Packs</h1>
+    <p class="muted" style="max-width:820px">A pack is a separate git repository of agents and tools — yours, an agency's, or a community one — with an
+      <code>agent-pack.yaml</code>, a <code>skills/</code> folder for agents and a <code>tools/</code> folder for tools. Installed packs live in <code>${esc(p.packs_dir)}</code> (kept out of this repository),
+      and their agents and tools appear alongside the built-in ones. Private repositories work: cloning uses this computer's git login.</p>
     ${p.problems.length ? `<div class="warn">${p.problems.map((x) => `<div>⚠ ${esc(x)}</div>`).join("")}</div>` : ""}
     ${p.packs.length ? p.packs.map(card).join("") : `<div class="empty" style="margin:16px 0">No packs installed yet.</div>`}
     <div class="option"><h3>Add a pack</h3>
@@ -529,6 +531,155 @@ window.syncPack = (name) => {
 window.removePack = (name, linked) => {
   if (confirm(linked ? `Unlink ${name}? Its folder is left untouched.` : `Remove ${name}? The local clone is deleted (your git remote is not touched).`))
     packAction("remove", name);
+};
+
+// ---------------------------------------------------------------- tools
+const EFFECT_LABEL = { read: "reads only", write: "changes Keel data", external: "sends outside — asks first" };
+const effectBadge = (e) => `<span class="badge effect-${esc(e)}" title="${esc(EFFECT_LABEL[e] || e)}">${esc(e)}</span>`;
+
+async function viewTools() {
+  highlightNav("tools");
+  const t = await api("/api/tools");
+  const card = (x) => {
+    const missing = Object.entries(x.secrets_set).filter(([, ok]) => !ok).map(([n]) => n);
+    return `<div class="card tool" onclick="location.hash='#/tools/${x.name}'">
+      <h3>${esc(x.title)}</h3>
+      <p>${esc(x.description)}</p>
+      <div class="tool-meta">${effectBadge(x.effects)} <span class="badge">${esc(x.kind)}</span>
+        ${x.source !== "local" ? `<span class="badge">pack: ${esc(x.source)}</span>` : ""}
+        ${missing.length ? `<span class="badge err">needs ${esc(missing.join(", "))}</span>` : ""}</div>
+      ${x.used_by.length ? `<div class="small muted" style="margin-top:8px">Used by ${x.used_by.map((a) => esc(state.skills.find((s) => s.name === a)?.title || a)).join(", ")}</div>` : ""}
+    </div>`;
+  };
+  const local = t.tools.filter((x) => x.source === "local");
+  const bySource = {};
+  for (const x of t.tools.filter((x) => x.source !== "local")) (bySource[x.source] ??= []).push(x);
+  $("#main").innerHTML = `
+    <h1>Tools</h1>
+    <p class="muted" style="max-width:860px">Tools are what agents can <em>do</em>: read a web page, search what Keel already knows, look things up in
+      your spreadsheets, post to Slack, or anything you add, like a CRM lookup or your own database. Each tool is a folder with a
+      <code>TOOL.md</code> (what it does, its inputs, what it may change) and, if needed, a little code. Agents list the tools they use in their
+      <code>SKILL.md</code>; Claude and other AI tools call them through Keel.</p>
+    <div class="legend small">${Object.entries(EFFECT_LABEL).map(([k, v]) => `${effectBadge(k)} ${esc(v)}`).join(" &nbsp; ")}</div>
+    ${t.problems.length ? `<div class="warn">${t.problems.map((x) => `<div>⚠ ${esc(x)}</div>`).join("")}</div>` : ""}
+    <h2>Built-in and your own</h2>
+    <div class="tool-grid">${local.map(card).join("") || `<div class="empty">No tools yet.</div>`}</div>
+    ${Object.entries(bySource).map(([src, list]) => `<h2>From pack: ${esc(src)}</h2><div class="tool-grid">${list.map(card).join("")}</div>`).join("")}
+    <div class="option"><h3>Add a tool</h3>
+      <ul>
+        <li>Ask Claude: <em>“Use Keel to build a new tool that looks up a customer in our CRM.”</em> The <a href="#/skill/tool-builder">Tool Builder</a> agent designs, writes, tests and installs it with you.</li>
+        <li>From a terminal: <code>keel tool new acme-crm-lookup</code> (a Python tool) or <code>keel tool new acme-api --http</code> (a web API call, no code), then <code>keel tool check</code>.</li>
+        <li>Private tools for your company or agency go in a <a href="#/packs">pack</a> (a git repository of agents and tools).</li>
+      </ul>
+      <p class="muted small">Your tools: <code>${esc(t.tools_dir)}</code> · Files tools may read (CSV exports…): <code>${esc(t.files_dir)}</code></p>
+    </div>
+    <h2>Recent tool runs</h2>
+    ${toolRunsTable(t.recent_runs, true)}`;
+}
+
+function toolRunsTable(runs, showTool) {
+  if (!runs.length) return `<div class="bempty">No tool runs yet.</div>`;
+  return `<table class="runs-table"><thead><tr><th>When</th>${showTool ? "<th>Tool</th>" : ""}<th>From</th><th></th><th>Time</th><th>Result</th></tr></thead><tbody>
+    ${runs.map((r) => `<tr><td class="small">${esc(r.created_at.replace("T", " ").slice(0, 16))}</td>
+      ${showTool ? `<td><a href="#/tools/${esc(r.tool)}">${esc(r.tool)}</a></td>` : ""}
+      <td class="small">${esc(r.caller)}${r.run_id ? ` · <a href="#/runs/${r.run_id}">run #${r.run_id}</a>` : ""}</td>
+      <td>${r.ok ? "✅" : "❌"}</td><td class="small">${r.duration_ms} ms</td>
+      <td class="small mono">${esc(r.summary.slice(0, 140))}</td></tr>`).join("")}</tbody></table>`;
+}
+
+function inputField(i) {
+  const id = `in-${i.name}`;
+  const label = `<span><strong>${esc(i.name)}</strong> <span class="muted">${esc(i.type)}${i.required ? ", required" : ""}</span><br><span class="muted small">${esc(i.description)}</span></span>`;
+  let field;
+  if (i.type === "boolean") field = `<input type="checkbox" id="${id}" ${i.default ? "checked" : ""}>`;
+  else if (i.enum) field = `<select id="${id}">${i.enum.map((v) => `<option ${v === i.default ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
+  else if (i.type === "integer" || i.type === "number") field = `<input type="number" id="${id}" ${i.type === "number" ? 'step="any"' : ""} value="${esc(i.default ?? "")}">`;
+  else if (i.type === "array" || i.type === "object") field = `<textarea id="${id}" rows="2" placeholder='${i.type === "array" ? '["a", "b"]' : '{"key": "value"}'}'>${i.default != null ? esc(JSON.stringify(i.default)) : ""}</textarea>`;
+  else field = `<input id="${id}" value="${esc(i.default ?? "")}">`;
+  return `<label class="tool-input">${label}${field}</label>`;
+}
+
+async function viewTool(name) {
+  highlightNav("tools");
+  const t = await api(`/api/tools/${encodeURIComponent(name)}`);
+  state.tool = t;
+  $("#main").innerHTML = `
+    <p><a href="#/tools">← All tools</a></p>
+    <h1>${esc(t.title)} <span class="badge">${esc(t.name)}</span></h1>
+    <p class="muted" style="max-width:860px">${esc(t.description)}</p>
+    <div class="tool-meta">${effectBadge(t.effects)} <span class="badge">${esc(t.kind)}</span> <span class="badge">from ${esc(t.source)}</span>
+      <span class="badge">timeout ${t.timeout}s</span></div>
+    ${t.problems.length ? `<div class="warn" style="margin-top:12px">${t.problems.map((x) => `<div>⚠ ${esc(x)}</div>`).join("")}</div>` : ""}
+    <div class="tool-cols">
+      <div>
+        <div class="option"><h3>Try it</h3>
+          <form id="tool-run">${t.inputs.map(inputField).join("") || `<p class="muted">No inputs.</p>`}
+            ${t.needs_confirm ? `<label class="confirm"><input type="checkbox" id="tool-confirm"> I've checked what this sends, go ahead</label>` : ""}
+            <button class="btn primary">Run ${esc(t.name)}</button></form>
+          <pre id="tool-output" class="tool-output" hidden></pre>
+        </div>
+        ${t.secrets.length ? `<div class="option"><h3>Secrets</h3>
+          <p class="muted small">Saved on this ${state.setup?.server_mode ? "server" : "computer"} in Keel's <code>secrets.env</code> and only passed to tools that declare them.
+            They are never shown again, and Claude never sees them.</p>
+          ${t.secrets.map((n) => `<form class="row-form secret-form" data-name="${esc(n)}"><code style="min-width:200px">${esc(n)}</code>
+            <span class="badge ${t.secrets_set[n] ? "" : "err"}">${t.secrets_set[n] ? "set" : "not set"}</span>
+            <input type="password" placeholder="${t.secrets_set[n] ? "Replace with a new value" : "Paste the value"}" autocomplete="off">
+            <button class="btn small primary">Save</button>
+            ${t.secrets_set[n] ? `<button type="button" class="btn small" onclick="clearSecret('${esc(n)}')">Remove</button>` : ""}</form>`).join("")}
+        </div>` : ""}
+        <div class="option"><h3>Recent runs</h3>${toolRunsTable(t.recent_runs, false)}</div>
+      </div>
+      <div>
+        <div class="option md"><h3>How agents should use it</h3>${markdown(t.usage)}</div>
+        <div class="option"><h3>Files</h3>
+          <p class="muted small"><code>${esc(t.path)}</code></p>
+          <p>${t.files.map((f) => `<a class="chip" href="javascript:void 0" onclick="showToolFile('${esc(t.name)}','${esc(f)}')">${esc(f)}</a>`).join(" ")}</p>
+          <pre id="tool-file" class="tool-output" hidden></pre>
+        </div>
+      </div>
+    </div>`;
+  $("#tool-run").onsubmit = runToolForm;
+  document.querySelectorAll(".secret-form").forEach((f) => f.onsubmit = async (e) => {
+    e.preventDefault();
+    const value = f.querySelector("input").value.trim();
+    if (!value) return toast("Paste a value first", true);
+    try { await api("/api/secrets", { method: "POST", body: { name: f.dataset.name, value } }); toast(`${f.dataset.name} saved`); route(); }
+    catch (ex) { toast(ex.message, true); }
+  });
+}
+
+async function runToolForm(e) {
+  e.preventDefault();
+  const t = state.tool;
+  const inputs = {};
+  try {
+    for (const i of t.inputs) {
+      const el = $(`#in-${i.name}`);
+      if (i.type === "boolean") { inputs[i.name] = el.checked; continue; }
+      const v = el.value.trim();
+      if (v === "") continue;
+      inputs[i.name] = (i.type === "array" || i.type === "object") ? JSON.parse(v) : (i.type === "integer" || i.type === "number") ? Number(v) : v;
+    }
+  } catch { return toast("Lists and objects must be valid JSON", true); }
+  const confirmEl = $("#tool-confirm");
+  if (confirmEl && !confirmEl.checked) return toast("Tick the box to confirm: this tool sends something outside Keel", true);
+  const out = $("#tool-output");
+  out.hidden = false; out.textContent = "Running…";
+  const r = await api(`/api/tools/${encodeURIComponent(t.name)}/run`, { method: "POST", body: { inputs, confirm: !!confirmEl?.checked } })
+    .catch((ex) => ({ ok: false, error: ex.message }));
+  out.classList.toggle("err", !r.ok);
+  out.textContent = r.ok ? `${JSON.stringify(r.output, null, 2)}\n\n(${r.duration_ms} ms)` : r.error;
+}
+
+window.showToolFile = async (name, file) => {
+  const pre = $("#tool-file");
+  try { const r = await api(`/api/tools/${encodeURIComponent(name)}/file?path=${encodeURIComponent(file)}`); pre.hidden = false; pre.textContent = r.content; }
+  catch (e) { toast(e.message, true); }
+};
+window.clearSecret = async (name) => {
+  if (!confirm(`Remove ${name}? Tools that need it stop working until it is set again.`)) return;
+  try { await api("/api/secrets", { method: "POST", body: { name, value: "" } }); toast(`${name} removed`); route(); }
+  catch (e) { toast(e.message, true); }
 };
 
 // ---------------------------------------------------------------- memory
@@ -777,6 +928,7 @@ async function route() {
     else if (parts[0] === "board") await viewBoard();
     else if (parts[0] === "memory") await viewMemory();
     else if (parts[0] === "packs") await viewPacks();
+    else if (parts[0] === "tools") await (parts[1] ? viewTool(decodeURIComponent(parts[1])) : viewTools());
     else if (parts[0] === "talk") await viewTalk();
     else if (parts[0] === "profile") await viewProfile();
     else viewOverview();

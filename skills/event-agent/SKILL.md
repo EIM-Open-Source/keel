@@ -11,6 +11,7 @@ agent:
     - emails
     - promote
     - publish
+  tools: [fetch-page, search-workspace, slack-notify]
   memory:
     - collection: past-events
       key: event
@@ -84,3 +85,7 @@ Without those tools, present each stage in the conversation instead.
 
 If an event platform connector or API is available (for example Luma), only create or publish
 the event after the user explicitly approves the final listing.
+
+## Tools
+
+Use `fetch-page` to check venue, speaker or similar-event pages instead of guessing details, and `search-workspace` for past events and what customers asked for. `slack-notify` can announce the event to the team once the owner has approved the message. Each tool's inputs and advice come with `start_run`; run them with `run_tool`.

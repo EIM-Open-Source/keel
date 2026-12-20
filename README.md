@@ -1,15 +1,16 @@
 # Keel
 
-**Connect the AI tools you already use to an agent system you own.**
+**Connect the AI apps you already use to an agent system you own.**
 
 *A keel is the structure under a boat that keeps it steady and on course. Keel does that for
-your AI tools. (This project used to be called Business Agents; old installs carry over
+your AI apps. (This project used to be called Business Agents; old installs carry over
 automatically.)*
 
 Keel is an open-source **agentic operating structure**: a layer that runs on your
-laptop or on your own cloud server and holds everything your AI tools need to do real work for
-your business. That means the agents and their step-by-step playbooks, your business profile,
-work in progress, what each agent has learned, and who is handing what to whom.
+laptop or on your own cloud server and holds everything your AI apps need to do real work for
+your business. That means the agents and their step-by-step playbooks, the tools they use to reach your data
+and services, your business profile, work in progress, what each agent has learned, and who
+is handing what to whom.
 
 You keep using the AI you like: Claude (web, desktop, phone), Claude Code, Codex, Cursor,
 ChatGPT. They all plug into the same structure through [MCP](https://modelcontextprotocol.io),
@@ -18,15 +19,16 @@ structure holds the memory, the process and the rules, and it stays under your c
 
 ```mermaid
 flowchart TB
-    tools["<b>Your AI tools</b><br/>Claude (web · desktop · phone) · Claude Code<br/>Codex · Cursor · ChatGPT"]
+    apps["<b>Your AI apps</b><br/>Claude (web · desktop · phone) · Claude Code<br/>Codex · Cursor · ChatGPT"]
     you(["You"])
 
     subgraph system["The structure: on your laptop or your own cloud server"]
-        mcp["<b>MCP server</b><br/>30 tools + a prompt per agent"]
-        ui["<b>Dashboard</b><br/>guide · edit agents · board"]
+        mcp["<b>MCP server</b><br/>35 actions + a prompt per agent"]
+        ui["<b>Dashboard</b><br/>guide · edit agents · try tools · board"]
         cli["<b>CLI</b>"]
         core["<b>Agent service</b><br/>runs stages · checkpoints · hand-offs"]
         agents["<b>Agents</b><br/>markdown skills"]
+        ktools["<b>Tools</b><br/>TOOL.md + code or an API call<br/>read · write · external"]
         profile["<b>Business profile</b><br/>voice · audience · offers"]
         runs["<b>Runs</b><br/>every stage, versioned"]
         board["<b>Board + hand-offs</b><br/>agents propose work<br/>to each other"]
@@ -34,24 +36,27 @@ flowchart TB
         db[("SQLite or Postgres")]
     end
 
-    sources["<b>Where agents come from</b><br/>built-in (open source) · agent packs<br/>(private git repos) · the Agent Builder"]
-    out["<b>Publishing</b><br/>Luma, blogs, more<br/>only after you approve"]
+    sources["<b>Where agents and tools come from</b><br/>built-in (open source) · packs (your own<br/>private git repos) · Agent + Tool Builder"]
+    out["<b>Outside world</b><br/>web pages · your CRM, data, APIs · Slack · Luma<br/>external actions only after you approve"]
 
-    tools -- "MCP: local, or HTTPS + token" --> mcp
+    apps -- "MCP: local, or HTTPS + token" --> mcp
     you -- browser --> ui
     mcp --> core
     ui --> core
     cli --> core
     core --> agents
+    core --> ktools
     core --> profile
     core --> runs
     core --> board
     core --> memory
+    agents -. use .-> ktools
     runs --> db
     board --> db
     memory --> db
     sources --> agents
-    core --> out
+    sources --> ktools
+    ktools --> out
 ```
 
 **What's in the structure**
@@ -59,16 +64,19 @@ flowchart TB
 | Part | What it does |
 |---|---|
 | **Agents** | Each agent is plain markdown (a Claude skill): a role, plus one file per stage. Edit it in the dashboard or any editor; there's no code to change. |
-| **Agent packs** | Private agents live in their own git repos (yours or an agency's) and plug in without being copied into this open-source repo. The **Agent Builder** agent writes new ones with you. |
+| **Tools** | What agents can *do*: read web pages, search everything Keel knows, query your spreadsheets, post to Slack, call your CRM or any API. One standard format (`TOOL.md` plus a little code, or just an API description), with declared inputs, secrets and effects; anything that sends something outside asks you first. The **Tool Builder** agent writes new ones with you. See [docs/tools.md](docs/tools.md). |
+| **Packs** | Your own or an agency's private agents *and* tools live in their own git repos and plug in without being copied into this open-source repo. The **Agent Builder** agent writes new agents with you. |
 | **Runs** | Work moves one stage at a time and waits for your OK at each checkpoint. Every version is saved. |
 | **Board and hand-offs** | Agents suggest work for each other (the clarity interview leads to an offer, which leads to a blog post). The **Orchestrator** and the board keep track. |
 | **Memory** | One standard store that every agent, including ones other people write, uses to remember what it learned. |
 | **Business profile** | Your voice, audience and offers, read by every agent. |
-| **Ways in** | An MCP server for AI tools, a dashboard that shows you what to say to each agent, and a CLI. |
+| **Ways in** | An MCP server for AI apps, a dashboard that shows you what to say to each agent (and lets you try every tool), and a CLI. |
 | **Where it runs** | Your laptop (Mac app, Claude Desktop extension, or `make`), or your own server on AWS, Google Cloud or DigitalOcean with one command ([deploy/README.md](deploy/README.md)). |
 
-It ships with seven agents (Clarity, Offer, Daily Check-in, Blogging, Event, Agent Builder and
-the Orchestrator), and adding more is just markdown.
+It ships with eight agents (Clarity, Offer, Daily Check-in, Blogging, Event, Agent Builder,
+Tool Builder and the Orchestrator) and four tools (fetch-page, search-workspace, csv-query,
+slack-notify). Adding agents is just markdown; adding tools is a `TOOL.md` and, if needed, a few
+lines of code.
 
 Because each agent is a set of **Claude skills** (plain markdown), you can also use the agents
 without the server:
@@ -101,6 +109,7 @@ The markdown is the single source of truth: improve a stage file once and every 
 | Agent | Stages | Ends with |
 |---|---|---|
 | `agent-builder` | **Purpose** (interview: the job, your method, examples) → **Design** (stages, hand-offs, memory, where it lives) → **Write** → **Review** (validate + test walk-through) → **Install** | A new agent in *My agents* or an agent pack |
+| `tool-builder` | **Need** (what should agents be able to do, with a real example) → **Design** (inputs, outputs, effects, secrets) → **Build** (files + validation) → **Test** (installed and run on real examples) → **Install** (agents updated, pack synced) | A new tool in *My tools* or a pack |
 | `clarity-agent` | Founder interview: **Current state** → **Struggles** → **Outreach** (how customers find you, systems) → **Customer journey** → **Strengths** → **Clarity report** | Updated business profile + hand-offs (offer, blog, events) |
 | `daily-check-in` | **Check-in** (what happened, what's on your mind, what customers said) → **Ideas** | Hand-offs, mostly to the blog agent |
 | `offer-agent` | **Audience & problem** → **Offer core** → **Pricing** → **Validation** → **Offer doc** | One-page offer + launch hand-offs |
@@ -132,7 +141,7 @@ what to have ready, how long it takes and what it remembers, plus phrases that w
 agent ("approve it", "continue my blog post", "remember that…"). Each agent defines this in
 its `SKILL.md` under `agent.guide`, and Claude gets the same guide from `list_agents`.
 
-### Other AI tools
+### Other AI apps
 
 The agents are a standard MCP server, so any MCP client can use them — all sharing the same
 runs, board and memory:
@@ -149,14 +158,35 @@ runs, board and memory:
 Other tools don't load Claude skills, but the server hands them each agent's instructions
 stage by stage, so they follow the same workflow; quality depends on the model.
 
-### Your own agents and agency agents: agent packs
+### Tools: what agents can do
+
+Agents write; **tools** let them reach things: a web page, everything Keel already knows, your
+spreadsheets, Slack, your CRM, any API, your own scripts. Every tool is a folder with a
+`TOOL.md` in one standard format: what it does, its inputs, the secrets it needs, and its
+**effects** (`read`, `write`, or `external`, meaning it sends or changes something outside Keel and
+asks you first, every time). A tool is either a small program (JSON in, JSON out; Python
+templates included) or just the description of a web API call, with no code at all.
+
+```bash
+keel tool list                                     # what's there, and which secrets are missing
+keel tool run fetch-page url=https://example.com   # try one
+keel tool new acme-crm-lookup                      # start your own (or --http for an API call)
+```
+
+Agents list the tools they use in their `SKILL.md` (`agent.tools`), and Claude calls them through
+Keel (`run_tool`). The dashboard's **Tools** page lets you try any tool with a form, see every
+run, and paste in API keys. Keys are stored on your machine and never shown to Claude. Ask Claude
+*"Use Keel to build a tool that looks up a customer in our CRM"* and the **Tool Builder** agent
+designs, writes, tests and installs it with you. Full spec: [docs/tools.md](docs/tools.md).
+
+### Your own and your agency's agents and tools: packs
 
 Ask Claude *"Help me build a new agent"* and the **Agent Builder** interviews you, writes the
-agent and installs it. Agents you don't want in this open-source repo — an agency's proprietary
-method, say — live in an **agent pack**: a separate (private) git repository with an
-`agent-pack.yaml` and a `skills/` folder in the same format. Install one with
-`keel pack add <git-url>` (or Packs → Add pack in the dashboard); its agents appear
-next to the built-in ones. Installed packs live in the git-ignored `packs/` folder, cloning uses
+agent and installs it. Agents and tools you don't want in this open-source repo (an agency's
+proprietary method or internal integrations, say) live in a **pack**: a separate (private) git
+repository with an `agent-pack.yaml`, a `skills/` folder for agents and a `tools/` folder for
+tools, in the same formats. Install one with `keel pack add <git-url>` (or Packs → Add pack
+in the dashboard); its agents and tools appear next to the built-in ones. Installed packs live in the git-ignored `packs/` folder, cloning uses
 your own git login (so private repos just work), and runs and memory stay local. Full spec:
 [docs/agent-packs.md](docs/agent-packs.md).
 
@@ -343,11 +373,13 @@ Data isn't copied between them. The skills themselves stay as markdown files in 
 
 ```
 skills/                       ← Claude skills: the brains of every agent
+tools/                        ← built-in tools (TOOL.md + code); docs/tools.md
   business-orchestrator/      top-level router
   blog-agent/  SKILL.md + stages/01-clarity.md … 08-promote.md
   event-agent/ SKILL.md + stages/01-concept.md … 07-publish.md
 .claude/skills → ../skills    so Claude Code picks the skills up in this repo
 templates/agent/              copy this to make a new agent
+templates/tool/               the starting point for a new tool (keel tool new)
 context/business-profile.example.md   your voice, audience, offers (read by every agent)
 src/keel/
   skills.py        loads SKILL.md + stages from disk
@@ -355,6 +387,8 @@ src/keel/
   orchestrator.py  top-level agent (Claude tool use → specialist agents)
   mcp_server.py    MCP server for Claude Desktop / Claude Code
   service.py       run operations shared by the MCP server and the UI
+  tools.py         loads, checks and runs tools (command + http), secrets
+  toolkit.py       helpers for writing a tool in Python
   store.py         database layer (SQLite or Postgres via SQLAlchemy)
   desktop.py       installs the MCP server into Claude Desktop's config
   llm.py           Claude API wrapper (streaming, adaptive thinking, fallbacks)
@@ -395,6 +429,8 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [x] Agent Builder + agent packs (agents from separate, private git repos)
 - [x] Your own cloud server (AWS, Google Cloud, DigitalOcean) with HTTPS, password and MCP token
 - [ ] Per-user sign-in (OAuth) on hosted servers, for teams
+- [x] Tools layer: a standard TOOL.md format (command or http), secrets, effects and confirmations, Tool Builder agent, tools in packs
+- [ ] Tools that wrap other MCP servers, and OAuth sign-in for services that need it
 - [ ] Pack version requirements and a shared index of community packs
 - [ ] Scheduled daily check-in (reminder from the Mac app or Claude scheduled tasks)
 - [ ] Memory search by meaning (embeddings) once memory grows past a few hundred entries
