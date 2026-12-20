@@ -15,7 +15,7 @@
 # Variables (all optional): DOMAIN, ACME_EMAIL, REPO_URL, BRANCH
 set -euo pipefail
 
-REPO_URL=${REPO_URL:-https://github.com/EIM-Open-Source/business-agents.git}
+REPO_URL=${REPO_URL:-https://github.com/EIM-Open-Source/keel.git}
 BRANCH=${BRANCH:-main}
 DOMAIN=${DOMAIN:-}
 ACME_EMAIL=${ACME_EMAIL:-}

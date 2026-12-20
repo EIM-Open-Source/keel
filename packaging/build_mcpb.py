@@ -85,9 +85,9 @@ def manifest(ver: str) -> dict:
             "published anywhere without your explicit approval."
         ),
         "author": {"name": "EIM Open Source", "url": "https://github.com/EIM-Open-Source"},
-        "repository": {"type": "git", "url": "https://github.com/EIM-Open-Source/business-agents"},
-        "homepage": "https://github.com/EIM-Open-Source/business-agents",
-        "support": "https://github.com/EIM-Open-Source/business-agents/issues",
+        "repository": {"type": "git", "url": "https://github.com/EIM-Open-Source/keel"},
+        "homepage": "https://github.com/EIM-Open-Source/keel",
+        "support": "https://github.com/EIM-Open-Source/keel/issues",
         "icon": "icon.png",
         "server": {
             "type": "uv",

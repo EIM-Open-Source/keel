@@ -187,7 +187,7 @@ the agents never invent facts, quotes, stats or confirmed speakers.
 
 ## Install without a terminal
 
-Two downloads, from the [Releases page](https://github.com/EIM-Open-Source/business-agents/releases)
+Two downloads, from the [Releases page](https://github.com/EIM-Open-Source/keel/releases)
 (built by `.github/workflows/package.yml`). Pick **one**: both use the same data folder, and
 installing both would give Claude the same tools twice.
 
@@ -239,7 +239,7 @@ custom domains, private packs, backups and security notes: [deploy/README.md](de
 ## Quick start (developers)
 
 ```bash
-git clone https://github.com/EIM-Open-Source/business-agents.git keel && cd keel
+git clone https://github.com/EIM-Open-Source/keel.git && cd keel
 make setup            # venv + dependencies + context/business-profile.md + .env
 make install-desktop  # connect the agents to Claude Desktop (then quit & reopen it)
 make ui               # http://localhost:8765 — see agents, edit skills, watch runs

@@ -249,7 +249,7 @@ def sync_pack(packs_dir: Path, name: str, message: str) -> str:
 
 PACK_README = """# {title}
 
-An agent pack for [Keel](https://github.com/EIM-Open-Source/business-agents).
+An agent pack for [Keel](https://github.com/EIM-Open-Source/keel).
 
 {description}
 
