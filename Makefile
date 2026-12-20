@@ -1,0 +1,81 @@
+# Business Agents — common tasks. Run `make` or `make help` to see them all.
+
+PYTHON ?= python3
+VENV   ?= .venv
+BIN    := $(VENV)/bin
+PROFILE := context/business-profile.md
+
+.DEFAULT_GOAL := help
+.PHONY: help setup venv install profile env auth check test list blog event chat clean distclean
+
+help: ## Show this help
+	@echo "Business Agents"
+	@echo ""
+	@echo "Usage: make <target> [BRIEF=\"...\"]"
+	@echo ""
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@echo ""
+	@echo "First time? Run: make setup"
+
+setup: install profile env check ## One-step setup: venv, dependencies, business profile, .env
+	@echo ""
+	@echo "✅ Setup complete. Next steps:"
+	@echo "   1. Edit $(PROFILE) with your business details"
+	@echo "   2. Sign in to Claude: make auth   (or put ANTHROPIC_API_KEY in .env)"
+	@echo "   3. Try it: make blog BRIEF=\"Customers keep asking how onboarding works\""
+
+$(BIN)/python:
+	@$(PYTHON) -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"' \
+		|| { echo "❌ Python 3.10+ is required (found: $$($(PYTHON) --version))"; exit 1; }
+	$(PYTHON) -m venv $(VENV)
+	$(BIN)/pip install --quiet --upgrade pip
+
+venv: $(BIN)/python ## Create the virtual environment
+
+install: venv ## Install the package and dev dependencies into the venv
+	$(BIN)/pip install --quiet -e ".[dev]"
+	@echo "✅ Installed. Activate with: source $(BIN)/activate"
+
+profile: ## Create context/business-profile.md from the template (won't overwrite)
+	@if [ -f $(PROFILE) ]; then echo "• $(PROFILE) already exists, leaving it alone"; \
+	else cp context/business-profile.example.md $(PROFILE) && echo "✅ Created $(PROFILE) — fill it in"; fi
+
+env: ## Create .env from .env.example (won't overwrite)
+	@if [ -f .env ]; then echo "• .env already exists, leaving it alone"; \
+	else cp .env.example .env && echo "✅ Created .env"; fi
+
+auth: ## Sign in to the Claude API in your browser (needs the `ant` CLI)
+	@command -v ant >/dev/null 2>&1 \
+		&& ant auth login \
+		|| echo "The 'ant' CLI isn't installed. Either install it, or set ANTHROPIC_API_KEY in .env"
+
+check: ## Check that credentials and the business profile are in place
+	@if [ -n "$$ANTHROPIC_API_KEY" ] || grep -qE '^ANTHROPIC_API_KEY=.+' .env 2>/dev/null; then echo "✅ ANTHROPIC_API_KEY is set"; \
+	elif command -v ant >/dev/null 2>&1 && ant auth status >/dev/null 2>&1; then echo "✅ Signed in with ant"; \
+	else echo "⚠️  No Claude credentials yet: run 'make auth' or set ANTHROPIC_API_KEY in .env"; fi
+	@[ -f $(PROFILE) ] && echo "✅ $(PROFILE) exists" || echo "⚠️  No business profile: run 'make profile'"
+
+test: install ## Run the test suite (no API key needed)
+	$(BIN)/pytest -q
+
+list: install ## List the available agents
+	@$(BIN)/business-agents list
+
+# The CLI reads .env-style variables from the environment; load .env if present.
+RUN = set -a; [ -f .env ] && . ./.env; set +a; $(BIN)/business-agents
+
+blog: install ## Run the blogging agent:  make blog BRIEF="..."
+	@$(RUN) run blog-agent $(if $(BRIEF),--brief "$(BRIEF)")
+
+event: install ## Run the event agent:     make event BRIEF="..."
+	@$(RUN) run event-agent $(if $(BRIEF),--brief "$(BRIEF)")
+
+chat: install ## Talk to the orchestrator, which picks the right agent
+	@$(RUN) chat
+
+clean: ## Remove caches and build artifacts (keeps venv, runs/, your profile)
+	rm -rf build dist *.egg-info src/*.egg-info .pytest_cache
+	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+
+distclean: clean ## Also remove the virtual environment
+	rm -rf $(VENV)

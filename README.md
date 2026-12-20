@@ -38,21 +38,21 @@ The markdown is the single source of truth: improve a stage file once and both w
 Every stage ends with **Open questions** — decisions only the business owner can make — and
 the agents never invent facts, quotes, stats or confirmed speakers.
 
-## Quick start (Python)
+## Quick start
 
 ```bash
 git clone <this repo> && cd business-agents
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-
-ant auth login            # or: export ANTHROPIC_API_KEY=...
-cp context/business-profile.example.md context/business-profile.md   # fill it in!
-
-business-agents list
-business-agents run blog-agent --brief "Customers keep asking how long onboarding takes"
-business-agents run event-agent --brief "Virtual workshop on AI for accountants, late March"
-business-agents chat      # talk to the orchestrator; it delegates to the right agent
+make setup        # venv + dependencies + context/business-profile.md + .env
+make auth         # sign in to Claude in your browser (or set ANTHROPIC_API_KEY in .env)
+# fill in context/business-profile.md, then:
+make blog  BRIEF="Customers keep asking how long onboarding takes"
+make event BRIEF="Virtual workshop on AI for accountants, late March"
+make chat         # talk to the orchestrator; it delegates to the right agent
+make help         # all targets (test, list, check, clean, ...)
 ```
+
+Prefer plain Python? `python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"`,
+then use the `business-agents` command directly (`business-agents list`, `run`, `chat`).
 
 At every stage you can **approve**, **revise** (type feedback or answers to the open
 questions), or **stop**. You can also edit the saved markdown file directly before approving.
@@ -98,6 +98,7 @@ src/business_agents/
   integrations/    publishers: dry-run, Luma (stub)
   cli.py
 tests/             run without an API key (fake LLM)
+Makefile           setup, test, and run shortcuts (`make help`)
 ```
 
 ## Add a new agent
