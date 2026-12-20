@@ -15,6 +15,9 @@ Releases are tagged `vX.Y.Z`, and CI attaches the `.mcpb` and Mac app to each on
   quick tunnel or your own proxy. `keel mcp --http --public-url`.
 - Cloud servers: Caddy routes sign-in paths to Keel (`sudo keel-update` to pick it up).
 - docs/roadmap.md: where Keel is heading with always-on assistants.
+- Makefile: help grouped into sections with colors (off with NO_COLOR=1 or when piped); targets
+  install only when pyproject.toml changes; new `share`, `connectors`, `connector-approve`,
+  `connector-revoke`, `extensions`, `reinstall`, `test-pg` and `version`; clear usage errors.
 
 ## 0.1.0 — 2026-12-20
 
