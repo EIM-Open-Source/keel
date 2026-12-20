@@ -481,6 +481,52 @@ async function viewDesktop() {
 // ---------------------------------------------------------------- talking to agents (the Claude guide)
 const tryLine = (t) => `<div class="try"><q>${esc(t)}</q><button class="btn small" onclick="copyText(this)">Copy</button></div>`;
 
+// The words to paste into Claude so the orchestrator interviews the owner and writes the profile.
+const PROFILE_PROMPT = "Use Keel to fill in my business profile. Interview me.";
+
+function profileInterviewCard({ filled = false, connected = true } = {}) {
+  return `
+    <div class="choice recommended">
+      <h4>Let Claude interview you <span class="tag">recommended</span></h4>
+      <p class="muted small">About 10 minutes. Paste this into a new Claude chat: the Business Orchestrator asks you about eight short questions
+        (what you do, customers, offers, tone, tools), reads your website if you give it, shows you the full draft and
+        saves it only when you say it's right. ${filled ? "It fills in the gaps in what you already have." : ""}</p>
+      ${tryLine(filled ? "Use Keel to update my business profile. Ask me only about what's missing." : PROFILE_PROMPT)}
+      <p class="muted small">Or in Claude Desktop: <strong>+</strong> → <strong>keel</strong> → <strong>Set up my business profile</strong>.
+        ${connected ? "" : `Claude needs to be connected first — <a href="#/desktop">connect it</a>.`}</p>
+    </div>`;
+}
+
+// Two clear ways in: the orchestrator when you have a goal, or one agent when you know which.
+function howToStart() {
+  // Business agents first, the builders last; prefer a starter that names the agent ("Use my …").
+  const builder = (a) => /builder$/.test(a.name);
+  const list = agents().filter((a) => (a.guide?.prompts || []).length)
+    .sort((x, y) => builder(x) - builder(y))
+    .map((a) => ({ ...a, starter: a.guide.prompts.find((t) => /^use /i.test(t)) || a.guide.prompts[0] }));
+  return `
+    <div class="start-grid">
+      <div class="choice recommended">
+        <h4>1 · Not sure where to start? Talk to the Business Orchestrator</h4>
+        <p class="muted small">Your chief of staff. Describe a goal in your own words — it checks the board, asks up to three questions,
+          picks the right agent(s) and tells you the plan before anything starts.</p>
+        ${tryLine("Use Keel: what should I work on today?")}
+        ${tryLine("Use Keel: I want more customers this quarter. What should we do?")}
+        ${tryLine("What's on my Keel board?")}
+        <p class="muted small">Or: <strong>+</strong> → <strong>keel</strong> → <strong>Business Orchestrator</strong>, then type your goal.</p>
+      </div>
+      <div class="choice">
+        <h4>2 · Know what you want? Talk to one agent</h4>
+        <p class="muted small">Name the agent and say what you want: <q>Use my &lt;agent&gt; to …</q>, or pick it from
+          <strong>+</strong> → <strong>keel</strong>. It works one step at a time and waits for your OK after each.</p>
+        <table class="phrases starters">${list.map((a) => `<tr><th><a href="#/skill/${esc(a.name)}">${esc(a.title)}</a></th>
+          <td><q>${esc(a.starter)}</q></td><td><button class="btn small" onclick="copyText(this, ${esc(JSON.stringify(a.starter))})">Copy</button></td></tr>`).join("")}</table>
+      </div>
+    </div>
+    <p class="muted small">Where to type: a <strong>new chat</strong> in Claude Desktop (or Claude on the web or phone, if you connected this server).
+      Starting with <q>Use Keel</q> tells Claude to use your agents. One chat per piece of work keeps it focused.</p>`;
+}
+
 function guideCard(skill, { compact = false } = {}) {
   const g = skill.guide || {};
   const remembers = (skill.memory || []).filter((m) => m.collection !== "lessons");
@@ -519,6 +565,7 @@ async function viewTalk() {
     <h1>Talk to your agents</h1>
     <p class="muted" style="max-width:840px">You work with the agents in <strong>Claude Desktop</strong> (or another connected AI tool — see <a href="#/desktop">Connect</a>).
       Start a new chat for each piece of work and say what you want in plain words; the examples below are a good start. This dashboard is where you watch progress, read and edit drafts, and tune the agents.</p>
+    <div class="option"><h3>How to start</h3>${howToStart()}</div>
     <div class="option"><h3>Works with every agent</h3>
       <table class="phrases">${phrases.map(([k, v]) => `<tr><th>${esc(k)}</th><td><q>${esc(v)}</q></td></tr>`).join("")}</table>
       <p class="muted small">Tip: one chat per run keeps Claude focused. Several runs can be going at once — the <a href="#/board">Board</a> shows them all.</p>
@@ -881,23 +928,26 @@ async function viewWelcome() {
         : `Everything stays on this computer${s.app_mode ? ` in <code>${esc(s.home)}</code>` : ""}.`}</p>
     ${s.app_location_ok ? "" : `<p class="warn">Move <strong>Keel</strong> into your <strong>Applications</strong> folder first, then open it from there — Claude Desktop needs to find it in the same place every time.</p>`}
     <div class="steps">
-      ${step(s.profile_filled, 1, "Tell the agents about your business",
-        `<p class="muted">Your customers, offers and tone of voice. Every agent reads this, so posts and events sound like you.</p>
-         <a class="btn ${s.profile_filled ? "" : "primary"}" href="#/profile">${s.profile_filled ? "Edit business profile" : "Fill in business profile"}</a>
-         <span class="muted small">— or skip it and Claude will interview you the first time.</span>`)}
-      ${step(s.claude_connected, 2, s.server_mode ? "Connect Claude (or another AI tool)" : "Connect Claude Desktop",
+      ${step(s.claude_connected, 1, s.server_mode ? "Connect Claude (or another AI tool)" : "Connect Claude Desktop",
         `<p class="muted">Don't have it yet? <a href="https://claude.ai/download" target="_blank" rel="noopener" onclick="if(inAppWindow){event.preventDefault();api('/api/open',{method:'POST',body:{url:'https://claude.ai/download'}})}">Download Claude Desktop</a> and sign in first.</p>
          ${s.server_mode ? `<a class="btn ${s.claude_connected ? "" : "primary"}" href="#/desktop">${s.claude_connected ? "Connection details" : "Connect Claude to this server"}</a>`
            : s.app_mode || s.claude_connected ? connectButton({ installed: s.claude_connected, extension_installed: false }) : `<a class="btn primary" href="#/desktop">See how to connect</a>`}
          ${s.claude_connected && s.can_restart_claude ? `<button class="btn" onclick="restartClaude()">Restart Claude Desktop</button>` : ""}
          <p class="muted small">${s.server_mode ? "Works with Claude on the web, desktop and phone, Claude Code, Codex and Cursor." : "After connecting, quit and reopen Claude Desktop once."}</p>`)}
-      ${step(s.runs > 0, 3, "Ask Claude for something",
-        `<p class="muted">In a new Claude chat, try one of these. Claude works one stage at a time and asks for your OK; watch progress on the <a href="#/board">Board</a>. More prompts for every agent: <a href="#/talk">Talk to your agents</a>.</p>
-         ${prompt("Use Keel: run the clarity interview with me.")}
-         ${prompt("Let's do my daily check-in.")}
-         ${prompt("Use Keel to write a blog post answering the question customers ask us most.")}
-         ${prompt("Use Keel to plan a free 45-minute webinar for new customers next month.")}
-         ${prompt("What's on my Keel board?")}`)}
+      ${step(s.profile_filled, 2, "Tell the agents about your business",
+        `<p class="muted">Your customers, offers and tone of voice. Every agent reads this, so posts and events sound like you. Two ways to fill it in:</p>
+         <div class="start-grid">
+           ${profileInterviewCard({ filled: s.profile_filled, connected: s.claude_connected })}
+           <div class="choice">
+             <h4>Fill it in yourself</h4>
+             <p class="muted small">A short form in plain text — answer what you can, skip the rest. You can always edit it later.</p>
+             <a class="btn" href="#/profile">${s.profile_filled ? "Edit business profile" : "Open the profile editor"}</a>
+           </div>
+         </div>`)}
+      ${step(s.runs > 0, 3, "Start talking to your agents",
+        `<p class="muted">Open a new chat in Claude and pick one of two ways in. Claude works one step at a time and asks for your OK;
+           watch progress on the <a href="#/board">Board</a>. Every agent's prompts: <a href="#/talk">Talk to your agents</a>.</p>
+         ${howToStart()}`)}
     </div>
     <p class="muted small" style="margin-top:28px">${s.agents} agents ready · ${s.runs} runs so far · <a href="#/">browse and edit the agents</a></p>`;
 }
@@ -908,7 +958,13 @@ async function viewProfile() {
   state.doc = null;
   $("#main").innerHTML = `
     <h1>Business profile</h1>
-    <p class="muted" style="max-width:760px">Every agent reads this before it starts. Fill in what you can — short answers are fine. Saved to <code>${esc(p.path)}</code>.</p>
+    <p class="muted" style="max-width:760px">Every agent reads this before it starts. Saved to <code>${esc(p.path)}</code>.</p>
+    <div class="start-grid" style="max-width:980px">
+      ${profileInterviewCard({ filled: p.filled })}
+      <div class="choice"><h4>Or edit it yourself, below</h4>
+        <p class="muted small">Answer what you can — short answers are fine — and press <strong>Save</strong>.
+          If Claude fills it in, reload this page to see what it wrote.</p></div>
+    </div>
     <div class="doc">
       <div class="doc-head"><span class="path">business-profile.md</span>
         <span class="spacer"></span><button class="btn primary" id="save-profile">Save</button></div>

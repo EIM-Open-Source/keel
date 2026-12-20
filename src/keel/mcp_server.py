@@ -46,6 +46,8 @@ Agents work in parallel and report back through the board:
   proposes new work yourself. Approved stages that contain a ```handoffs block add them
   automatically, and a ```business-profile block updates the business profile.
 - New business? Suggest the clarity-agent interview first. Daily: the daily-check-in.
+- No business profile yet, or the owner asks for help with it? Interview them and save it
+  with save_business_profile: follow "Filling in the business profile" in get_orchestrator_guide.
 
 New agents: the agent-builder agent designs, writes and installs them. Agents can come from
 agent packs — separate git repositories (often private, e.g. an agency's own agents) installed
@@ -553,6 +555,16 @@ def build_server(settings: Settings | None = None, public_url: str = "") -> MCPS
             f"My goal: {goal}\n\nUse the keel tools. First call get_orchestrator_guide and list_agents, "
             "decide which agent(s) fit, confirm the plan with me in one or two sentences, then start_run and work "
             "through each stage with my review."
+        )
+
+    @server.prompt(name="set-up-business-profile", title="Set up my business profile",
+                   description="Claude interviews you and fills in the business profile every agent reads.")
+    def profile_prompt(website: str = "") -> str:
+        site = f"\n\nOur website: {website}" if website.strip() else ""
+        return (
+            f"Help me fill in my Keel business profile by interviewing me.{site}\n\nUse the keel tools: call "
+            "get_orchestrator_guide and follow its section \"Filling in the business profile\". Ask me one "
+            "question at a time, show me the full draft, and only call save_business_profile once I say it's right."
         )
 
     return server

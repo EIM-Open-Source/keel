@@ -141,6 +141,22 @@ progress at once. They report back through **the board** (dashboard → Board, o
 
 ### Talking to the agents
 
+Open a new chat in Claude and pick one of two ways in:
+
+1. **Not sure where to start? Talk to the Business Orchestrator.** Describe a goal in your own
+   words: *"Use Keel: I want more customers this quarter. What should we do?"* or *"What's on my
+   Keel board?"*. It checks the board, asks up to three questions, picks the agent(s) and tells
+   you the plan before anything starts. (Or **+** → **keel** → **Business Orchestrator**.)
+2. **Know what you want? Talk to one agent.** *"Use my Blogging Agent to write a post answering
+   the question customers ask us most."* (Or **+** → **keel** → the agent.) It works one step at
+   a time and waits for your OK after each.
+
+**Your business profile** (customers, offers, voice; every agent reads it) can be filled in by
+hand on the dashboard's Profile page, or by Claude: say *"Use Keel to fill in my business
+profile. Interview me."* (or **+** → **keel** → **Set up my business profile**). The orchestrator
+asks about eight short questions, reads your website if you give it, shows you the draft and
+saves it only when you say it's right.
+
 Claude Desktop (or another AI tool, below) is where you talk to the agents; the dashboard is
 the guide. Its **Talk to agents** page lists every agent with copy-ready example requests,
 what to have ready, how long it takes and what it remembers, plus phrases that work with any
@@ -400,7 +416,7 @@ Use `make ui PORT=9000` for another port.
    `claude_desktop_config.json` (macOS, Windows or Linux; other servers are kept and the old
    file is backed up). Restart Claude Desktop. Claude gets tools such as `list_agents`,
    `start_run`, `save_stage_output`, `approve_stage`, `request_revision`, `get_run` and
-   `list_runs`, plus one prompt per agent in the **+** menu. `make desktop-config` prints the
+   `list_runs`, plus one prompt per agent and a *Set up my business profile* prompt in the **+** menu. `make desktop-config` prints the
    snippet if you'd rather paste it yourself.
 2. **Claude Code:** open this folder; skills load from `.claude/skills` and `.mcp.json`
    connects the same MCP server (Claude Code asks you to approve it once).

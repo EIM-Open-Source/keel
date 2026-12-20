@@ -6,6 +6,12 @@ Releases are tagged `vX.Y.Z`, and CI attaches the `.mcpb` and Mac app to each on
 
 ## Unreleased
 
+- Business profile by interview: the Business Orchestrator asks about eight questions, reads the
+  owner's website if given, shows the draft and saves it with `save_business_profile` after
+  their OK. New MCP prompt `set-up-business-profile`; the manual editor stays.
+- Dashboard: Welcome is now connect → business profile (interview or by hand) → start talking,
+  with two clear ways in (the orchestrator for a goal, one agent when you know which); the
+  Talk and Profile pages show the same.
 - Remote connector: Keel's MCP server is its own OAuth server. Apps (Claude custom connectors,
   ChatGPT, always-on assistants) sign in with the owner's approval of a short code, in the
   dashboard's Connect page, the `keel share` terminal or `keel connector approve`. Per-app

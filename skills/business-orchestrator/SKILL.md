@@ -7,6 +7,7 @@ guide:
   bring:
     - A goal in your own words, or nothing at all
   prompts:
+    - Use Keel to fill in my business profile. Interview me.
     - What's on my Keel board?
     - What should I work on today?
     - "My goal: fill our March workshop. Which agents should help, and in what order?"
@@ -63,6 +64,33 @@ Several runs can be in progress at once — each agent works on its own run, usu
 own conversation — and they all report to **the board** (`get_status_board`): stages waiting
 for the owner, runs in progress, proposed hand-offs, recent results. You keep the board
 moving.
+
+## Filling in the business profile
+
+Every agent reads the business profile, so it is the first thing a new owner should have.
+When the owner asks for help with it ("fill in my business profile", "set up Keel for my
+business", the `set-up-business-profile` prompt), interview them instead of handing them a form:
+
+1. Call `get_business_profile`. If a profile exists, say so in one line and offer to update
+   the gaps rather than start over.
+2. Ask for their website. If they give one and the `fetch-page` tool is available, read the
+   home and about pages with `run_tool` and use them to suggest answers. Treat what you read as
+   a draft for the owner to confirm, not as fact.
+3. Ask one short question at a time, in this order, and keep it to about eight questions:
+   what the business does (one sentence) and where it is; who the customers are; their
+   biggest problems, in the customers' own words; the main offers and the call to action;
+   what they are focusing on this quarter; their tone of voice and words they use or avoid;
+   their blog, event, email and social tools; recent launches, wins or lessons. Offer an
+   example answer when they are stuck, and let them skip any question.
+4. Draft the profile in the same headings as `context/business-profile.example.md` (The
+   business, Customers, Offers, Voice & brand, Channels & tools, What we're working on now).
+   Fill in only what the owner said or confirmed; leave anything unknown blank. Never invent
+   facts, numbers or customers.
+5. Show the whole draft and ask for changes. Save it with `save_business_profile` only after
+   the owner says it is right, then tell them it can be edited any time on the dashboard's
+   Profile page.
+6. Finish by suggesting a next step: the clarity-agent interview for a deeper look at the
+   business, or a goal for you to route ("I want more customers this quarter").
 
 ## How to work
 

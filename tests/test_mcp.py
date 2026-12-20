@@ -29,7 +29,10 @@ def test_mcp_server_over_stdio(tmp_path):
             tools = {t.name for t in (await session.list_tools()).tools}
             assert {"list_agents", "start_run", "save_stage_output", "approve_stage", "get_run"} <= tools
             prompts = {p.name for p in (await session.list_prompts()).prompts}
-            assert {"blog-agent", "event-agent", "business-orchestrator"} <= prompts
+            assert {"blog-agent", "event-agent", "business-orchestrator", "set-up-business-profile"} <= prompts
+            got = await session.get_prompt("set-up-business-profile", {"website": "https://example.com"})
+            text = got.messages[0].content.text
+            assert "https://example.com" in text and "save_business_profile" in text
 
             result = await session.call_tool("start_run", {"agent": "blog-agent", "title": "T", "brief": "B"})
             assert not result.is_error
@@ -45,3 +48,12 @@ def test_mcp_server_over_stdio(tmp_path):
             assert bad.is_error and "Unknown agent" in bad.content[0].text
 
     anyio.run(scenario)
+
+
+def test_orchestrator_guide_explains_profile_interview():
+    from keel.config import Settings
+    from keel.service import AgentService
+
+    guide = AgentService(Settings()).orchestrator_instructions()
+    assert "Filling in the business profile" in guide
+    assert "save_business_profile" in guide and "Never invent" in guide
