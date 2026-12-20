@@ -366,6 +366,49 @@ async function viewDesktop() {
       <p>Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…). The agents ask before publishing anything.</p></div>`;
 }
 
+// ---------------------------------------------------------------- board
+async function viewBoard() {
+  highlightNav("board");
+  const b = await api("/api/board");
+  const title = (name) => state.skills.find((s) => s.name === name)?.title || name;
+  const runCard = (r) => `
+    <a class="bcard" href="#/runs/${r.run_id}">
+      <div class="bmeta">${esc(title(r.agent))} · #${r.run_id}${r.from_handoff ? ` · from hand-off #${r.from_handoff}` : ""}</div>
+      <h4>${esc(r.title)}</h4>
+      <div class="bmeta">${r.stage ? `${r.stage_status === "pending" ? "next" : r.stage_status === "draft" ? "review" : "revising"}: <strong>${esc(r.stage)}</strong> · ` : ""}${r.progress} stages</div>
+    </a>`;
+  const handoffCard = (h) => `
+    <div class="bcard handoff">
+      <div class="bmeta">for ${esc(title(h.agent))}${h.from_run_id ? ` · from <a href="#/runs/${h.from_run_id}">run #${h.from_run_id}</a>` : ""} · #${h.id}</div>
+      <h4>${esc(h.title)}</h4>
+      ${h.why ? `<p class="muted small">${esc(h.why)}</p>` : ""}
+      <details><summary class="small muted">Brief</summary><div class="small">${markdown(h.brief)}</div></details>
+      <div class="try small"><q>Start hand-off #${h.id} with my business agents.</q><button class="btn small" onclick="copyText(this)">Copy</button></div>
+      <button class="btn small" onclick="dismissHandoff(${h.id})">Dismiss</button>
+    </div>`;
+  const col = (name, hint, items, render, empty) => `
+    <div class="bcol"><h3>${name} <span class="badge">${items.length}</span></h3><p class="muted small">${hint}</p>
+      ${items.length ? items.map(render).join("") : `<div class="bempty">${empty}</div>`}</div>`;
+  $("#main").innerHTML = `
+    <div style="display:flex;align-items:baseline;gap:12px"><h1>Board</h1>
+      <button class="btn small" style="margin-left:auto" onclick="route()">↻ Refresh</button></div>
+    <p class="muted" style="max-width:820px">Every agent works on its own run and reports here. Ask Claude <em>“What's on my business agents board?”</em> and the orchestrator picks up from this.</p>
+    ${b.suggestions.length ? `<div class="suggest">${b.suggestions.map((x) => `<div>💡 ${esc(x)}</div>`).join("")}</div>` : ""}
+    <div class="board">
+      ${col("Waiting on you", "Drafts to approve or give feedback on in Claude", b.waiting_on_owner, runCard, "Nothing to review")}
+      ${col("Handed off", "Work one agent proposed for another", b.proposed_handoffs, handoffCard, "No hand-offs yet — a clarity interview or check-in creates them")}
+      ${col("In progress", "Runs with stages still to do", b.in_progress, runCard, "Nothing in progress")}
+      ${col("Done (14 days)", "Recently completed", b.recently_completed, (r) => `<a class="bcard" href="#/runs/${r.run_id}"><div class="bmeta">${esc(title(r.agent))} · ${esc(r.completed)}</div><h4>${esc(r.title)}</h4></a>`, "Nothing finished yet")}
+    </div>`;
+}
+
+window.dismissHandoff = async (id) => {
+  const reason = prompt("Dismiss this hand-off? Optional reason:", "");
+  if (reason === null) return;
+  try { await api(`/api/handoffs/${id}/dismiss`, { method: "POST", body: { reason } }); toast("Dismissed"); route(); }
+  catch (e) { toast(e.message, true); }
+};
+
 // ---------------------------------------------------------------- app helpers
 function dlLink(name, label, cls) {
   if (inAppWindow) return `<button class="${cls}" onclick="saveZip('${name}')">${label}</button>`;
@@ -433,9 +476,11 @@ async function viewWelcome() {
          <p class="muted small">After connecting, quit and reopen Claude Desktop once.</p>`)}
       ${step(s.runs > 0, 3, "Ask Claude for something",
         `<p class="muted">In a new Claude chat, try one of these. Claude works one stage at a time and asks for your OK; watch progress under <a href="#/runs">Runs</a>.</p>
+         ${prompt("Use my business agents: run the clarity interview with me.")}
+         ${prompt("Let's do my daily check-in.")}
          ${prompt("Use my business agents to write a blog post answering the question customers ask us most.")}
          ${prompt("Use my business agents to plan a free 45-minute webinar for new customers next month.")}
-         ${prompt("Use my business agents: interview me and fill in my business profile.")}`)}
+         ${prompt("What's on my business agents board?")}`)}
     </div>
     <p class="muted small" style="margin-top:28px">${s.agents} agents ready · ${s.runs} runs so far · <a href="#/">browse and edit the agents</a></p>`;
 }
@@ -512,6 +557,7 @@ async function route() {
     else if (parts[0] === "runs") await viewRuns(parts[1]);
     else if (parts[0] === "desktop") await viewDesktop();
     else if (parts[0] === "welcome") await viewWelcome();
+    else if (parts[0] === "board") await viewBoard();
     else if (parts[0] === "profile") await viewProfile();
     else viewOverview();
   } catch (e) {

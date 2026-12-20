@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .agents import hooks_for
+from .agents import on_stage_approved
 from .config import Settings
 from .llm import LLM
 from .review import AutoApprove, Reviewer
@@ -44,7 +44,6 @@ class AgentRunner:
         self.llm = llm
         self.settings = settings
         self.reviewer = reviewer or AutoApprove()
-        self.hooks = hooks_for(agent.name)
         self.notify = notify
 
     # ------------------------------------------------------------------ prompts
@@ -110,7 +109,7 @@ class AgentRunner:
             decision = self.reviewer.review(stage, output, ref) if stage.checkpoint else None
             if decision is None or decision.action == "approve":
                 # The latest saved version is what gets approved (it may have been edited in the UI).
-                for note in self.hooks.after_stage(stage, ws.load(stage.output) or output, ws):
+                for note in on_stage_approved(self.agent.name, stage, ws.load(stage.output) or output, ws, self.settings):
                     self.notify(note)
                 ws.mark_approved(stage.name)
                 return True

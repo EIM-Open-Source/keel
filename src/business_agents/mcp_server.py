@@ -36,6 +36,15 @@ How to run an agent:
 5. Never skip the owner's review, never invent facts, and never publish to an external
    platform unless the owner explicitly approves.
 Runs can be resumed later with list_runs and get_run.
+
+Agents work in parallel and report back through the board:
+- get_status_board shows what is waiting for the owner, what is in progress, and hand-offs
+  (work one agent proposed for another, e.g. clarity-agent -> offer-agent, daily-check-in ->
+  blog-agent). Check it at the start of a conversation about the business.
+- start_handoff turns a proposed hand-off into a run; dismiss_handoff drops it; hand_off
+  proposes new work yourself. Approved stages that contain a ```handoffs block add them
+  automatically, and a ```business-profile block updates the business profile.
+- New business? Suggest the clarity-agent interview first. Daily: the daily-check-in.
 If there is no business profile yet, offer to interview the owner and save it with
 save_business_profile. open_dashboard opens the local dashboard where they can watch runs and
 edit agents.
@@ -170,6 +179,47 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     def export_run(run_id: int) -> dict:
         """Write the latest version of every document in a run to a folder of markdown files."""
         return service.export_run(run_id)
+
+    # ------------------------------------------------------------------ the board
+    @server.tool()
+    @_reported
+    def get_status_board() -> dict:
+        """Everything going on: stages waiting for the owner's review, runs in progress, proposed
+        hand-offs between agents, recently completed work, and suggestions for what to do next."""
+        return service.status_board()
+
+    @server.tool()
+    @_reported
+    def list_handoffs(status: str = "proposed") -> list[dict]:
+        """List hand-offs (work proposed for an agent). status: proposed | started | dismissed | "" for all."""
+        return service.list_handoffs(status)
+
+    @server.tool()
+    @_reported
+    def hand_off(agent: str, title: str, brief: str, why: str = "", from_run_id: int | None = None) -> dict:
+        """Propose work for an agent without starting it yet (it goes on the board).
+
+        Args:
+            agent: Agent that should do it, e.g. "offer-agent" or "blog-agent".
+            title: Short title of the piece of work.
+            brief: Everything the agent needs to start: goal, audience, facts, quotes, constraints.
+            why: Why this matters now.
+            from_run_id: The run this came out of, if any.
+        """
+        return service.hand_off(agent, title, brief, why, from_run_id)
+
+    @server.tool()
+    @_reported
+    def start_handoff(handoff_id: int) -> dict:
+        """Start a proposed hand-off: creates the agent's run with the hand-off brief and returns
+        the same as start_run (instructions, business profile, first stage) plus the source run."""
+        return service.start_handoff(handoff_id)
+
+    @server.tool()
+    @_reported
+    def dismiss_handoff(handoff_id: int, reason: str = "") -> dict:
+        """Drop a proposed hand-off the owner doesn't want."""
+        return service.dismiss_handoff(handoff_id, reason)
 
     @server.tool()
     @_reported

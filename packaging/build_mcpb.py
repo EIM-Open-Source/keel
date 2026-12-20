@@ -41,6 +41,11 @@ TOOLS = [
     ("save_document", "Save an extra document in a run"),
     ("export_run", "Write a run's documents to markdown files"),
     ("open_dashboard", "Open the local dashboard in the browser"),
+    ("get_status_board", "What's waiting for you, in progress, and handed off between agents"),
+    ("list_handoffs", "List work agents have proposed for each other"),
+    ("hand_off", "Propose work for another agent"),
+    ("start_handoff", "Start a proposed hand-off as a run"),
+    ("dismiss_handoff", "Drop a proposed hand-off"),
 ]
 
 
@@ -59,7 +64,11 @@ def manifest(ver: str) -> dict:
             "Specialist agents for small businesses, run by Claude on your computer:\n\n"
             "- **Blogging Agent**: topic, outline, draft, edit, SEO, images, publish package, promotion.\n"
             "- **Event Agent**: concept, logistics, agenda and speakers, listing, emails, promotion, publishing.\n"
-            "- **Business Orchestrator**: describe a goal and Claude picks the right agents.\n\n"
+            "- **Clarity Agent**: interviews the founder about what they do, what's stuck, outreach and the customer journey.\n"
+            "- **Offer Agent**: turns that clarity into a priced, testable offer.\n"
+            "- **Daily Check-in**: a 10-minute daily interview that turns what happened into posts and ideas.\n"
+            "- **Business Orchestrator**: describe a goal and Claude picks the right agents; a shared board "
+            "shows what every agent is doing and what they handed off to each other.\n\n"
             "Every draft and approval is saved locally (SQLite), so you can pick work back up later and "
             "watch progress in the local dashboard (ask Claude to *open the dashboard*). Nothing is "
             "published anywhere without your explicit approval."

@@ -81,6 +81,25 @@ events = Table(
 )
 
 
+handoffs = Table(
+    "handoffs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    # Where it came from (a run, or the owner/orchestrator directly) ...
+    Column("from_run_id", Integer, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True, index=True),
+    # ... which agent should do it, and the run that is doing it once started.
+    Column("agent", String(100), nullable=False),
+    Column("title", String(300), nullable=False),
+    Column("brief", Text, nullable=False),
+    Column("why", Text, nullable=False, default=""),
+    Column("status", String(20), nullable=False, default="proposed"),  # proposed | started | dismissed
+    Column("run_id", Integer, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True),
+    Column("note", Text, nullable=False, default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -222,3 +241,41 @@ class Store:
         q = select(events).where(events.c.run_id == run_id).order_by(events.c.id.desc()).limit(limit)
         with self.engine.connect() as conn:
             return [{"kind": r.kind, "detail": r.detail, "created_at": _iso(r.created_at)} for r in conn.execute(q)]
+
+    # ------------------------------------------------------------------ hand-offs (the board)
+    def create_handoff(self, agent: str, title: str, brief: str, why: str = "", from_run_id: int | None = None) -> dict:
+        now = _now()
+        with self.engine.begin() as conn:
+            hid = conn.execute(
+                insert(handoffs).values(agent=agent, title=title, brief=brief, why=why or "", from_run_id=from_run_id,
+                                        status="proposed", note="", created_at=now, updated_at=now)
+            ).inserted_primary_key[0]
+            if from_run_id:
+                conn.execute(insert(events).values(run_id=from_run_id, kind="handoff_proposed",
+                                                   detail=f"#{hid} → {agent}: {title}", created_at=now))
+        return self.get_handoff(hid)
+
+    def get_handoff(self, handoff_id: int) -> dict:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(handoffs).where(handoffs.c.id == handoff_id)).mappings().first()
+        if row is None:
+            raise KeyError(f"No hand-off #{handoff_id}")
+        return self._handoff_dict(row)
+
+    def list_handoffs(self, status: str | None = None, limit: int = 200) -> list[dict]:
+        q = select(handoffs).order_by(handoffs.c.id.desc()).limit(limit)
+        if status:
+            q = q.where(handoffs.c.status == status)
+        with self.engine.connect() as conn:
+            return [self._handoff_dict(r) for r in conn.execute(q).mappings()]
+
+    def update_handoff(self, handoff_id: int, **values) -> dict:
+        with self.engine.begin() as conn:
+            conn.execute(update(handoffs).where(handoffs.c.id == handoff_id).values(**values, updated_at=_now()))
+        return self.get_handoff(handoff_id)
+
+    @staticmethod
+    def _handoff_dict(row) -> dict:
+        d = dict(row)
+        d["created_at"], d["updated_at"] = _iso(d["created_at"]), _iso(d["updated_at"])
+        return d

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .agents import hooks_for
+from datetime import datetime, timedelta, timezone
+
+from .agents import on_stage_approved
 from .config import Settings
 from .skills import AgentSkill, discover_agents, load_orchestrator_instructions
 from .store import Store
@@ -114,6 +116,91 @@ class AgentService:
             "next_stage": self._stage_payload(a, a.stages[0].name),
         }
 
+    # ------------------------------------------------------------------ hand-offs & the board
+    def hand_off(self, agent: str, title: str, brief: str, why: str = "", from_run_id: int | None = None) -> dict:
+        self._agent(agent)
+        if from_run_id:
+            self._workspace(from_run_id)
+        if not title.strip() or not brief.strip():
+            raise ServiceError("A hand-off needs a title and a brief")
+        return self.store.create_handoff(agent, title.strip(), brief.strip(), why.strip(), from_run_id)
+
+    def list_handoffs(self, status: str | None = "proposed") -> list[dict]:
+        return self.store.list_handoffs(status=status or None)
+
+    def _handoff(self, handoff_id: int) -> dict:
+        try:
+            return self.store.get_handoff(int(handoff_id))
+        except KeyError as exc:
+            raise ServiceError(str(exc)) from exc
+
+    def start_handoff(self, handoff_id: int) -> dict:
+        h = self._handoff(handoff_id)
+        if h["status"] == "started":
+            raise ServiceError(f"Hand-off #{h['id']} was already started as run #{h['run_id']}; use get_run to continue it.")
+        brief = h["brief"]
+        if h["why"]:
+            brief += f"\n\nWhy this matters: {h['why']}"
+        source = None
+        if h["from_run_id"]:
+            src = self.store.get_run(h["from_run_id"])
+            brief += f"\n\n(Handed off from run #{src.id}: {src.agent} — {src.title}. Use read_document on that run for details.)"
+            source = {"run_id": src.id, "agent": src.agent, "title": src.title,
+                      "documents": [d["name"] for d in self.store.list_documents(src.id)]}
+        result = self.start_run(h["agent"], h["title"], brief)
+        self.store.update_handoff(h["id"], status="started", run_id=result["run_id"])
+        self.store.log(result["run_id"], "from_handoff", f"#{h['id']}")
+        return {**result, "handoff_id": h["id"], "source_run": source}
+
+    def dismiss_handoff(self, handoff_id: int, reason: str = "") -> dict:
+        h = self._handoff(handoff_id)
+        return self.store.update_handoff(h["id"], status="dismissed", note=reason.strip())
+
+    def status_board(self) -> dict:
+        """One view of everything: what needs the owner, what's in progress, what's queued."""
+        agents = self.agents()
+        started_from = {h["run_id"]: h["id"] for h in self.store.list_handoffs(status="started") if h["run_id"]}
+        waiting, in_progress, done = [], [], []
+        cutoff = datetime.now(timezone.utc) - timedelta(days=14)
+        last = {}
+        for r in self.store.list_runs(limit=500):
+            last.setdefault(r.agent, {"run_id": r.id, "status": r.status, "date": r.updated_at[:10]})
+            if r.status == "completed":
+                if datetime.fromisoformat(r.updated_at) >= cutoff and len(done) < 10:
+                    done.append({"run_id": r.id, "agent": r.agent, "title": r.title, "completed": r.updated_at[:10]})
+                continue
+            if r.status != "active" or r.agent not in agents:
+                continue
+            a = agents[r.agent]
+            statuses = self.store.stage_statuses(r.id)
+            nxt = next((s for s in a.stages if statuses.get(s.name) != "approved"), None)
+            item = {
+                "run_id": r.id, "agent": r.agent, "title": r.title, "updated": r.updated_at,
+                "progress": f"{sum(1 for s in a.stages if statuses.get(s.name) == 'approved')}/{len(a.stages)}",
+                "stage": nxt.name if nxt else None, "stage_status": statuses.get(nxt.name, "pending") if nxt else None,
+                "from_handoff": started_from.get(r.id),
+            }
+            (waiting if item["stage_status"] in ("draft", "revising") else in_progress).append(item)
+        proposed = self.store.list_handoffs(status="proposed")
+        today = datetime.now(timezone.utc).date().isoformat()
+        suggestions = []
+        if "clarity-agent" in agents and "clarity-agent" not in last:
+            suggestions.append("No clarity interview yet: start with the clarity-agent so every other agent knows the business.")
+        if "daily-check-in" in agents and last.get("daily-check-in", {}).get("date") != today:
+            suggestions.append("No check-in today: a 10-minute daily-check-in turns what happened into posts and ideas.")
+        if waiting:
+            suggestions.append(f"{len(waiting)} stage(s) are waiting for the owner's review.")
+        if proposed:
+            suggestions.append(f"{len(proposed)} hand-off(s) are waiting to be started or dismissed.")
+        return {
+            "waiting_on_owner": waiting,
+            "in_progress": in_progress,
+            "proposed_handoffs": proposed,
+            "recently_completed": done,
+            "last_run_per_agent": last,
+            "suggestions": suggestions,
+        }
+
     def save_stage_output(self, run_id: int, stage: str, content: str) -> dict:
         ws = self._workspace(run_id)
         a = self._agent(ws.run.agent)
@@ -129,7 +216,7 @@ class AgentService:
         output = ws.load(st.output)
         if output is None:
             raise ServiceError(f"Nothing saved for stage {stage!r} yet; call save_stage_output first.")
-        notes = hooks_for(a.name).after_stage(st, output, ws)
+        notes = on_stage_approved(a.name, st, output, ws, self.settings)
         ws.mark_approved(st.name)
         nxt = self._next_stage(a, ws)
         if nxt is None:

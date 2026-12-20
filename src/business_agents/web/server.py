@@ -226,6 +226,12 @@ class Api:
             raise ApiError("Document is empty")
         return self._guard(self.service.save_document, run_id, name, content)
 
+    def board(self) -> dict:
+        return self.service.status_board()
+
+    def dismiss_handoff(self, handoff_id: int, reason: str) -> dict:
+        return self._guard(self.service.dismiss_handoff, handoff_id, reason)
+
     def desktop_info(self) -> dict:
         from .. import desktop
 
@@ -395,6 +401,11 @@ def make_handler(api: Api):
                     return self._json(api.save_run_document(int(m.group(1)), b.get("name", ""), b.get("content", "")))
                 if method == "GET" and path == "/api/desktop":
                     return self._json(api.desktop_info())
+                if method == "GET" and path == "/api/board":
+                    return self._json(api.board())
+                m = re.fullmatch(r"/api/handoffs/(\d+)/dismiss", path)
+                if method == "POST" and m:
+                    return self._json(api.dismiss_handoff(int(m.group(1)), self._body().get("reason", "")))
                 if method == "GET" and path == "/api/setup":
                     return self._json(api.setup_status())
                 if method == "POST" and path == "/api/desktop/connect":

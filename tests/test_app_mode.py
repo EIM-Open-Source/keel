@@ -52,7 +52,7 @@ def test_setup_profile_and_connect(app_home):
     api = Api(Settings())
     status = api.setup_status()
     assert status["app_mode"] and not status["profile_filled"] and not status["claude_connected"]
-    assert status["agents"] == 2
+    assert status["agents"] == 5
 
     api.write_profile(api.read_profile()["content"].replace("- Name:", "- Name: Acme Bookkeeping", 1))
     assert api.setup_status()["profile_filled"]
@@ -97,7 +97,7 @@ def test_start_server_is_quiet_and_falls_back_to_free_port(settings, capsys):
     second, url2 = start_server(settings, port=port)  # taken -> picks another
     try:
         assert url1 != url2
-        assert json.load(urllib.request.urlopen(url2 + "/api/setup"))["agents"] == 2
+        assert json.load(urllib.request.urlopen(url2 + "/api/setup"))["agents"] == 5
         assert capsys.readouterr().out == ""
     finally:
         first.shutdown()
