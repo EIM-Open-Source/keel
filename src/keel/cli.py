@@ -80,8 +80,9 @@ def cmd_export(settings: Settings, args) -> int:
 
 
 def cmd_mcp(settings: Settings, args) -> int:
-    from .mcp_server import build_server
+    from .mcp_server import build_server, start_logging
 
+    start_logging(settings, "mcp")
     if args.http:
         import sys
 
@@ -250,6 +251,130 @@ def new_tool(settings: Settings, name: str, destination: str = "local", http: bo
     return target
 
 
+LEVEL_COLORS = {"debug": "\033[2m", "info": "", "warning": "\033[33m", "error": "\033[31m", "critical": "\033[1;31m"}
+
+
+def _log_line(r: dict, color: bool) -> str:
+    where = " ".join(x for x in (r.get("agent") or "", f"#{r['run_id']}" if r.get("run_id") else "", r.get("tool") or "") if x)
+    text = (f"{r['ts'][:23].replace('T', ' ')}  {r['level'].upper():<8} {r['component']}/{r['event']}"
+            + (f"  [{where}]" if where else "") + f"  {r.get('message') or ''}"
+            + (f"  ({r['duration_ms']} ms)" if r.get("duration_ms") is not None else "")
+            + ("  (archived)" if r.get("archived") else "") + f"  · #{r['id']}")
+    code = LEVEL_COLORS.get(r["level"], "") if color else ""
+    return f"{code}{text}\033[0m" if code else text
+
+
+def _log_filters(args) -> dict:
+    from . import logs
+
+    return logs.build_filters(q=" ".join(getattr(args, "words", None) or []), level=args.level, component=args.component,
+                              agent=args.agent, tool=args.tool, run_id=args.run, event=getattr(args, "event", None),
+                              since=args.since, until=getattr(args, "until", None))
+
+
+def cmd_logs(settings: Settings, args) -> int:
+    """Search, follow, summarise, export, prune and back up the system log."""
+    import time
+
+    from . import logs
+
+    store = settings.store()
+    color = sys.stdout.isatty() and not getattr(args, "json", False)
+    try:
+        if args.logs_cmd in ("search", "tail"):
+            filters = _log_filters(args)
+            if args.logs_cmd == "search":
+                rows, total = store.search_logs(limit=args.limit, **filters)
+                archived = logs.search_archives(settings, filters, limit=args.limit) if args.archived else []
+                rows = list(reversed(rows))  # oldest first, like a log file
+                if args.json:
+                    print(json.dumps({"total": total, "lines": rows, "archived": archived}, indent=2, default=str))
+                    return 0
+                for r in reversed(archived):
+                    print(_log_line(r, color))
+                for r in rows:
+                    print(_log_line(r, color))
+                print(f"\n{len(rows)} of {total} matching lines" + (f" (+{len(archived)} archived)" if archived else "")
+                      + (" — use --limit for more" if total > len(rows) else ""), file=sys.stderr)
+                return 0
+            rows, _ = store.search_logs(limit=args.lines, **filters)
+            for r in reversed(rows):
+                print(_log_line(r, color), flush=True)
+            if not args.follow:
+                return 0
+            last = rows[0]["id"] if rows else 0
+            try:
+                while True:
+                    time.sleep(1)
+                    for r in store.logs_after(last, **{k: v for k, v in filters.items() if k != "until"}):
+                        print(_log_line(r, color), flush=True)
+                        last = r["id"]
+            except KeyboardInterrupt:
+                return 0
+        if args.logs_cmd == "show":
+            r = store.get_log(args.id)
+            print(_log_line(r, color))
+            for key in ("process", "caller", "data"):
+                if r.get(key):
+                    value = r[key]
+                    if key == "data":
+                        value = json.dumps(json.loads(value), indent=2, ensure_ascii=False)
+                    print(f"\n{key}: {value}")
+            if r.get("trace"):
+                print("\n" + r["trace"])
+            return 0
+        if args.logs_cmd == "stats":
+            st = store.log_stats(since=logs.parse_when(args.since))
+            info = logs.maintenance_info(settings)
+            if args.json:
+                print(json.dumps({**st, "maintenance": info}, indent=2, default=str))
+                return 0
+            print(f"Since {args.since}:  " + (", ".join(f"{r['n']} {r['level']}" for r in st["by_level"]) or "nothing logged"))
+            print("By component: " + ", ".join(f"{r['component']} {r['n']}" for r in st["by_component"]))
+            if st["by_agent"]:
+                print("By agent:     " + ", ".join(f"{r['agent']} {r['n']}" for r in st["by_agent"]))
+            if st["top_problems"]:
+                print("\nMost frequent warnings and errors:")
+                for r in st["top_problems"]:
+                    print(f"  {r['n']:>5}×  {r['level']:<8} {r['component']}/{r['event']}  {r['message'][:100]}")
+            print(f"\nIn the database: {st['total_stored']} lines since {st['oldest'] or '-'}")
+            print(f"Kept {info['retention_days'] or 'forever'} days, then archived (archives kept "
+                  f"{info['archive_days'] or 'forever'} days) in {info['logs_dir']}/archive")
+            print(f"Archives: {len(info['archives'])}   Backups: {len(info['backups'])} in {info['backup_dir']}"
+                  f"   Last prune: {info['last_prune'] or 'never'}")
+            return 0
+        if args.logs_cmd == "export":
+            rows = logs.collect(settings, _log_filters(args), limit=args.limit, archived=args.archived)
+            text = logs.export_text(rows, args.format)
+            if args.out:
+                Path(args.out).write_text(text, encoding="utf-8")
+                print(f"Wrote {len(rows)} lines to {args.out}", file=sys.stderr)
+            else:
+                sys.stdout.write(text)
+            return 0
+        if args.logs_cmd == "prune":
+            result = logs.prune(settings, retention_days=args.days)
+            if result["skipped"]:
+                print(f"Skipped: {result['skipped']}")
+                return 1
+            print(f"Archived {result['archived']} lines older than {result['retention_days'] or '∞'} days"
+                  + (f" into {', '.join(result['files'])}" if result["files"] else ""))
+            if result["deleted_archives"]:
+                print(f"Deleted archives older than {result['archive_days']} days: {', '.join(result['deleted_archives'])}")
+            return 0
+        if args.logs_cmd == "backup":
+            info = logs.backup(settings, Path(args.to).expanduser() if args.to else None)
+            print(f"Backed up {info['database_lines']} database lines, archives and log files to {info['path']} "
+                  f"({info['bytes'] // 1024 + 1} KB)")
+            if info["removed_old_backups"]:
+                print(f"Removed older backups: {', '.join(info['removed_old_backups'])}")
+            return 0
+    except (KeyError, ValueError) as exc:
+        print(f"error: {exc.args[0] if exc.args else exc}", file=sys.stderr)
+        return 2
+    return 1
+
+
 def cmd_tool(settings: Settings, args) -> int:
     import getpass
 
@@ -405,6 +530,47 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("name", nargs="?")
     tool.set_defaults(func=cmd_tool)
 
+    lg = sub.add_parser("logs", help="The system log: search, follow, summarise, export, prune, back up")
+    lsub = lg.add_subparsers(dest="logs_cmd", required=True)
+
+    def filters(sp, words: bool = True):
+        if words:
+            sp.add_argument("words", nargs="*", help='words that must all appear; "a phrase"; -word excludes')
+        sp.add_argument("--level", help="at least this level: debug, info, warning, error, critical")
+        sp.add_argument("--component", help="agent, orchestrator, handoff, memory, tool, pack, mcp, web, cli, llm, system")
+        sp.add_argument("--agent")
+        sp.add_argument("--tool")
+        sp.add_argument("--run", type=int, help="run id")
+        sp.add_argument("--event", help="e.g. tool_failed")
+        sp.add_argument("--since", help="30m, 24h, 7d, or a date like 2026-12-01")
+        sp.add_argument("--until")
+
+    t = lsub.add_parser("search", help="Search log lines (newest last)")
+    filters(t)
+    t.add_argument("--limit", type=int, default=50)
+    t.add_argument("--archived", action="store_true", help="also search the monthly archives")
+    t.add_argument("--json", action="store_true")
+    t = lsub.add_parser("tail", help="Show the latest lines; -f to keep following")
+    filters(t)
+    t.add_argument("-n", "--lines", type=int, default=30)
+    t.add_argument("-f", "--follow", action="store_true")
+    t = lsub.add_parser("show", help="One line in full, with details and traceback")
+    t.add_argument("id", type=int)
+    t = lsub.add_parser("stats", help="Summary: by level, component and agent; most frequent problems")
+    t.add_argument("--since", default="7d")
+    t.add_argument("--json", action="store_true")
+    t = lsub.add_parser("export", help="Export matching lines as CSV or JSON lines (for reports)")
+    filters(t)
+    t.add_argument("--format", choices=["csv", "jsonl"], default="csv")
+    t.add_argument("--out", help="file to write (default: print)")
+    t.add_argument("--limit", type=int, default=100_000)
+    t.add_argument("--archived", action="store_true", help="include the monthly archives")
+    t = lsub.add_parser("prune", help="Archive lines older than the retention period now")
+    t.add_argument("--days", type=int, help="override KEEL_LOG_RETENTION_DAYS for this run")
+    t = lsub.add_parser("backup", help="Zip every log line, archive and log file")
+    t.add_argument("--to", help="folder for the backup (default: KEEL_LOG_BACKUP_DIR or <home>/logs/backups)")
+    lg.set_defaults(func=cmd_logs)
+
     pkg = sub.add_parser("package-skills", help="Zip each skill for upload to Claude Desktop / Claude.ai")
     pkg.add_argument("--out", default="dist/skills")
     pkg.set_defaults(func=cmd_package_skills)
@@ -412,8 +578,26 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from . import logs
+
     args = build_parser().parse_args(argv)
-    return args.func(Settings(), args)
+    settings = Settings()
+    logs.install(settings, "cli")
+    command = " ".join(a for a in (argv if argv is not None else sys.argv[1:])[:3] if not a.startswith("-"))
+    try:
+        code = args.func(settings, args)
+    except KeyboardInterrupt:
+        raise
+    except SystemExit:
+        raise
+    except Exception as exc:
+        log_id = settings.log.exception("cli", "command_failed", exc, data={"command": command})
+        print(f"error: {type(exc).__name__}: {exc}" + (f" (log #{log_id}: keel logs show {log_id})" if log_id else ""),
+              file=sys.stderr)
+        return 1
+    if code:
+        settings.log.warning("cli", "command_failed", f"keel {command} exited with {code}", data={"command": command})
+    return code
 
 
 if __name__ == "__main__":

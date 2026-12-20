@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -104,12 +105,26 @@ class AgentRunner:
             result.completed.append(stage.name)
         if all(ws.is_approved(s.name) for s in self.agent.stages):
             ws.set_status("completed")
+            self.settings.log.info("agent", "run_completed", f"{self.agent.name} run #{ws.run_id} completed",
+                                   agent=self.agent.name, run_id=ws.run_id)
         return result
 
     def _run_stage(self, stage: Stage, ws: RunWorkspace) -> bool:
         previous, feedback = None, ""
         for _ in range(MAX_REVISIONS + 1):
-            output = self.llm.complete(self.system_prompt(), self.stage_prompt(stage, ws, previous, feedback))
+            log = self.settings.log
+            start = time.monotonic()
+            try:
+                output = self.llm.complete(self.system_prompt(), self.stage_prompt(stage, ws, previous, feedback))
+            except Exception as exc:
+                log.exception("llm", "stage_generation_failed", exc, agent=self.agent.name, run_id=ws.run_id,
+                              duration_ms=int((time.monotonic() - start) * 1000),
+                              data={"stage": stage.name, "model": self.settings.model})
+                raise
+            log.info("llm", "stage_generated", f"{self.agent.name} run #{ws.run_id}: wrote {stage.name}",
+                     agent=self.agent.name, run_id=ws.run_id, duration_ms=int((time.monotonic() - start) * 1000),
+                     data={"stage": stage.name, "model": self.settings.model, "chars": len(output),
+                           "revision": previous is not None})
             ref = ws.save(stage.output, output)
             ws.mark_draft(stage.name)
             decision = self.reviewer.review(stage, output, ref) if stage.checkpoint else None
@@ -118,9 +133,15 @@ class AgentRunner:
                 for note in on_stage_approved(self.agent.name, stage, ws.load(stage.output) or output, ws, self.settings):
                     self.notify(note)
                 ws.mark_approved(stage.name)
+                log.info("agent", "stage_approved", f"{self.agent.name} run #{ws.run_id}: approved {stage.name}",
+                         agent=self.agent.name, run_id=ws.run_id, data={"stage": stage.name})
                 return True
             if decision.action == "stop":
+                log.info("agent", "run_paused", f"{self.agent.name} run #{ws.run_id}: stopped at {stage.name}",
+                         agent=self.agent.name, run_id=ws.run_id)
                 return False
             ws.mark_revising(stage.name, decision.feedback)
+            log.info("agent", "revision_requested", f"{self.agent.name} run #{ws.run_id}: revise {stage.name}",
+                     agent=self.agent.name, run_id=ws.run_id, data={"stage": stage.name, "feedback": decision.feedback})
             previous, feedback = ws.load(stage.output) or output, decision.feedback
         return False

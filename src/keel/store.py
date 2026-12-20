@@ -26,8 +26,10 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    delete,
     func,
     insert,
+    or_,
     select,
     update,
 )
@@ -135,6 +137,32 @@ tool_runs = Table(
     Column("duration_ms", Integer, nullable=False, default=0),
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
+
+
+# The system log (see logs.py): everything that happens in Keel, from every agent, the
+# orchestrator, tools, the MCP server, the dashboard and the CLI — searchable, time-stamped.
+# No foreign keys on purpose: log lines must outlive whatever they talk about.
+logs = Table(
+    "logs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("ts", DateTime(timezone=True), nullable=False, index=True),
+    Column("level", String(10), nullable=False),  # debug | info | warning | error | critical
+    Column("severity", Integer, nullable=False, index=True),  # 10 / 20 / 30 / 40 / 50, for "at least"
+    Column("component", String(30), nullable=False, index=True),  # agent, orchestrator, tool, mcp, web, ...
+    Column("event", String(100), nullable=False, default=""),  # short machine name, e.g. stage_approved
+    Column("message", Text, nullable=False, default=""),
+    Column("process", String(20), nullable=False, default=""),  # mcp | ui | cli | app
+    Column("caller", String(30), nullable=False, default=""),  # who asked: mcp, ui, cli, system
+    Column("agent", String(100), nullable=True, index=True),
+    Column("run_id", Integer, nullable=True, index=True),
+    Column("tool", String(100), nullable=True),
+    Column("duration_ms", Integer, nullable=True),
+    Column("data", Text, nullable=True),  # JSON details, secrets redacted
+    Column("trace", Text, nullable=True),  # Python traceback for failures
+)
+
+LOG_COLUMNS = [c.name for c in logs.columns]
 
 
 def _now() -> datetime:
@@ -412,3 +440,134 @@ class Store:
         with self.engine.connect() as conn:
             return [dict(r) for r in conn.execute(q).mappings()]
 
+
+    # ------------------------------------------------------------------ system log (logs.py)
+    def write_log(self, **values) -> int:
+        values.setdefault("ts", _now())
+        with self.engine.begin() as conn:
+            return conn.execute(insert(logs).values(**values)).inserted_primary_key[0]
+
+    @staticmethod
+    def _log_filters(q, *, query: str = "", min_severity: int | None = None, levels: list[str] | None = None,
+                     component: str | None = None, agent: str | None = None, tool: str | None = None,
+                     run_id: int | None = None, event: str | None = None, caller: str | None = None,
+                     since: datetime | None = None, until: datetime | None = None):
+        if min_severity:
+            q = q.where(logs.c.severity >= min_severity)
+        if levels:
+            q = q.where(logs.c.level.in_(levels))
+        for col, value in (("component", component), ("agent", agent), ("tool", tool), ("event", event),
+                           ("caller", caller)):
+            if value:
+                q = q.where(logs.c[col] == value)
+        if run_id:
+            q = q.where(logs.c.run_id == int(run_id))
+        if since:
+            q = q.where(logs.c.ts >= since)
+        if until:
+            q = q.where(logs.c.ts < until)
+        for word in parse_log_query(query):
+            negate = word.startswith("-") and len(word) > 1
+            if negate:
+                word = word[1:]
+            like = f"%{word}%"
+            # coalesce: NULL columns must not turn "NOT match" into "unknown" (and drop the row)
+            hit = or_(*(func.coalesce(logs.c[c], "").ilike(like)
+                        for c in ("message", "event", "data", "trace", "agent", "tool", "component")))
+            q = q.where(~hit if negate else hit)
+        return q
+
+    def search_logs(self, *, limit: int = 100, offset: int = 0, order: str = "desc", **filters) -> tuple[list[dict], int]:
+        """Log lines matching the filters (newest first) and how many match in total."""
+        q = self._log_filters(select(logs), **filters)
+        count = self._log_filters(select(func.count()).select_from(logs), **filters)
+        q = q.order_by(logs.c.id.desc() if order == "desc" else logs.c.id.asc()).limit(limit).offset(offset)
+        with self.engine.connect() as conn:
+            total = conn.execute(count).scalar_one()
+            return [self._log_dict(r) for r in conn.execute(q).mappings()], total
+
+    def logs_after(self, after_id: int, limit: int = 200, **filters) -> list[dict]:
+        """For live tail: lines newer than ``after_id`` (oldest first)."""
+        q = self._log_filters(select(logs).where(logs.c.id > int(after_id)), **filters)
+        with self.engine.connect() as conn:
+            return [self._log_dict(r) for r in conn.execute(q.order_by(logs.c.id.asc()).limit(limit)).mappings()]
+
+    def get_log(self, log_id: int) -> dict:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(logs).where(logs.c.id == int(log_id))).mappings().first()
+        if row is None:
+            raise KeyError(f"No log line #{log_id}")
+        return self._log_dict(row)
+
+    def log_stats(self, since: datetime | None = None, **filters) -> dict:
+        """Counts for the summary: by level, by component, by agent, per day, and the most common problems."""
+        def grouped(*cols, problems_only: bool = False, limit: int | None = None):
+            q = self._log_filters(select(*cols, func.count().label("n")).select_from(logs), since=since, **filters)
+            if problems_only:
+                q = q.where(logs.c.severity >= 30)
+            q = q.group_by(*cols).order_by(func.count().desc())
+            if limit:
+                q = q.limit(limit)
+            with self.engine.connect() as conn:
+                return [dict(r) for r in conn.execute(q).mappings()]
+
+        problems = grouped(logs.c.level, logs.c.component, logs.c.event, logs.c.message, problems_only=True, limit=10)
+        # Group per day in Python so the same code works on SQLite and Postgres.
+        days: dict[str, dict[str, int]] = {}
+        q = self._log_filters(select(logs.c.ts, logs.c.severity), since=since, **filters)
+        with self.engine.connect() as conn:
+            for ts, sev in conn.execute(q):
+                day = _iso(ts)[:10]
+                bucket = days.setdefault(day, {"total": 0, "problems": 0})
+                bucket["total"] += 1
+                bucket["problems"] += int(sev >= 30)
+            first = conn.execute(select(func.min(logs.c.ts), func.count()).select_from(logs)).first()
+        return {
+            "by_level": grouped(logs.c.level),
+            "by_component": grouped(logs.c.component),
+            "by_agent": [r for r in grouped(logs.c.agent) if r["agent"]],
+            "top_problems": problems,
+            "per_day": [{"day": d, **v} for d, v in sorted(days.items())],
+            "oldest": _iso(first[0]) if first and first[0] else "",
+            "total_stored": first[1] if first else 0,
+        }
+
+    def iter_logs_before(self, cutoff: datetime, batch: int = 1000):
+        """Every log line older than ``cutoff``, oldest first, in batches (for archiving)."""
+        last = 0
+        while True:
+            q = select(logs).where(logs.c.ts < cutoff, logs.c.id > last).order_by(logs.c.id.asc()).limit(batch)
+            with self.engine.connect() as conn:
+                rows = [self._log_dict(r) for r in conn.execute(q).mappings()]
+            if not rows:
+                return
+            yield rows
+            last = rows[-1]["id"]
+
+    def delete_logs_through(self, cutoff: datetime, max_id: int) -> int:
+        with self.engine.begin() as conn:
+            return conn.execute(delete(logs).where(logs.c.ts < cutoff, logs.c.id <= max_id)).rowcount or 0
+
+    @staticmethod
+    def _log_dict(row) -> dict:
+        d = dict(row)
+        d["ts"] = _iso_ms(d["ts"])
+        return d
+
+
+def _iso_ms(value: datetime | None) -> str:
+    if value is None:
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat(timespec="milliseconds")
+
+
+def parse_log_query(query: str) -> list[str]:
+    """Split a search into words; "quoted phrases" stay together and -word excludes."""
+    import shlex
+
+    try:
+        return [w for w in shlex.split(query or "") if w]
+    except ValueError:  # an unbalanced quote: fall back to plain words
+        return (query or "").split()

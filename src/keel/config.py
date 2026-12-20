@@ -14,6 +14,13 @@ def _env_path(name: str, default: Path) -> Path:
     return Path(value).expanduser().resolve() if value else default
 
 
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
 def _default_runs_dir() -> Path:
     return paths.home() / "exports" if paths.app_mode() else Path.cwd() / "runs"
 
@@ -37,6 +44,12 @@ class Settings:
       KEEL_PACKS_DIR   installed agent packs (default: <home>/packs; see packs.py)
       KEEL_TOOLS_DIR   your own tools (default: <home>/tools; see tools.py)
       KEEL_FILES_DIR   files that tools may read, e.g. CSV exports (default: <home>/files)
+      KEEL_LOGS_DIR    log files, monthly archives and backups (default: <home>/logs; see logs.py)
+      KEEL_LOG_LEVEL   lowest level recorded: debug | info | warning | error (default: info)
+      KEEL_LOG_RETENTION_DAYS  days of logs kept in the database before archiving (default 90; 0 = forever)
+      KEEL_LOG_ARCHIVE_DAYS    days archives are kept (default 365; 0 = forever)
+      KEEL_LOG_BACKUPS         how many log backups to keep (default 10)
+      KEEL_LOG_BACKUP_DIR      where log backups go (default: <logs>/backups), e.g. a synced folder
     """
 
     model: str = field(default_factory=lambda: os.environ.get("KEEL_MODEL", "claude-opus-5-5"))
@@ -49,11 +62,26 @@ class Settings:
     packs_dir: Path = field(default_factory=lambda: _env_path("KEEL_PACKS_DIR", paths.home() / "packs"))
     tools_dir: Path = field(default_factory=lambda: _env_path("KEEL_TOOLS_DIR", paths.home() / "tools"))
     files_dir: Path = field(default_factory=lambda: _env_path("KEEL_FILES_DIR", paths.home() / "files"))
+    logs_dir: Path = field(default_factory=lambda: _env_path("KEEL_LOGS_DIR", paths.home() / "logs"))
+    log_level: str = field(default_factory=lambda: os.environ.get("KEEL_LOG_LEVEL", "info").lower())
+    log_retention_days: int = field(default_factory=lambda: _env_int("KEEL_LOG_RETENTION_DAYS", 90))
+    log_archive_days: int = field(default_factory=lambda: _env_int("KEEL_LOG_ARCHIVE_DAYS", 365))
+    log_backups_keep: int = field(default_factory=lambda: _env_int("KEEL_LOG_BACKUPS", 10))
+    log_backup_dir: Path | None = field(
+        default_factory=lambda: _env_path("KEEL_LOG_BACKUP_DIR", None) if os.environ.get("KEEL_LOG_BACKUP_DIR") else None)
     database_url: str = field(
         default_factory=lambda: os.environ.get("KEEL_DATABASE_URL")
         or f"sqlite:///{paths.database_file()}"
     )
     _store: object = field(default=None, repr=False, compare=False)
+    _log: object = field(default=None, repr=False, compare=False)
+
+    @property
+    def log(self):
+        """This process's system log (logs.EventLog)."""
+        from .logs import get_log
+
+        return get_log(self)
 
     def store(self):
         """The shared Store for this process (created on first use)."""

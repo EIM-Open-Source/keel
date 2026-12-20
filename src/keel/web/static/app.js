@@ -15,7 +15,7 @@ async function api(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error((data.error || `Request failed (${res.status})`) + (data.log_id ? ` — details in Logs (#${data.log_id})` : ""));
   return data;
 }
 
@@ -298,6 +298,7 @@ async function showRun(runId, openName) {
       <p class="muted" style="margin-top:-6px">Run #${run.run_id} · ${esc(run.agent)} · ${esc(run.status)}${run.next_stage ? ` · next: <strong>${esc(run.next_stage.stage)}</strong>` : ""}</p>
       <div class="stage-list">${stageRows}</div>
       ${extra.length ? `<div class="muted" style="margin-top:10px;font-size:13px">Other documents: ${extra.map((d) => `<a data-doc="${esc(d.name)}">${esc(d.name)}</a>`).join(" · ")}</div>` : ""}
+      <p class="small" style="margin:10px 0 0"><a href="#/logs?run_id=${run.run_id}&level=debug">Everything logged for this run →</a></p>
       <details style="margin-top:12px"><summary class="muted">Activity (${run.events.length})</summary>
         <ul class="activity">${run.events.map((e) => `<li><span class="muted">${esc(e.created_at.slice(0, 16).replace("T", " "))}</span> ${esc(e.kind.replace("_", " "))} ${esc(e.detail)}</li>`).join("")}</ul></details>
     </div></div>
@@ -627,7 +628,7 @@ async function viewTool(name) {
             <button class="btn small primary">Save</button>
             ${t.secrets_set[n] ? `<button type="button" class="btn small" onclick="clearSecret('${esc(n)}')">Remove</button>` : ""}</form>`).join("")}
         </div>` : ""}
-        <div class="option"><h3>Recent runs</h3>${toolRunsTable(t.recent_runs, false)}</div>
+        <div class="option"><h3>Recent runs <a class="small" style="font-weight:normal" href="#/logs?tool=${encodeURIComponent(t.name)}&since=30d">all logs for this tool →</a></h3>${toolRunsTable(t.recent_runs, false)}</div>
       </div>
       <div>
         <div class="option md"><h3>How agents should use it</h3>${markdown(t.usage)}</div>
@@ -910,6 +911,235 @@ wireDialog($("#new-stage-dialog"), $("#new-stage-form"), async (v) => {
 });
 $("#new-agent-btn").onclick = window.openNewAgent;
 
+// ---------------------------------------------------------------- logs
+const LOG_RANGES = [["15m", "Last 15 minutes"], ["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", "Last 7 days"],
+  ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["", "Everything kept"], ["custom", "Custom range…"]];
+const LOG_LEVELS = [["", "All levels"], ["info", "Info and up"], ["warning", "Warnings and errors"], ["error", "Errors only"], ["debug", "Everything (debug)"]];
+const LOG_FILTER_KEYS = ["q", "level", "component", "agent", "tool", "run_id", "event", "since", "until", "archived"];
+const logHref = (f) => "#/logs?" + new URLSearchParams(Object.entries(f).filter(([, v]) => v !== "" && v != null)).toString();
+const levelBadge = (l) => `<span class="lvl lvl-${esc(l)}">${esc(l)}</span>`;
+const fmtTs = (ts) => esc(ts.replace("T", " ").slice(0, 23));
+const fmtBytes = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+function logDownload(href, label, cls = "btn") {
+  if (inAppWindow) return `<button class="${cls}" onclick="openLogDownload('${esc(href)}')">${label}</button>`;
+  return `<a class="${cls}" href="${esc(href)}">${label}</a>`;
+}
+window.openLogDownload = async (href) => {
+  try { await api("/api/open", { method: "POST", body: { url: location.origin + href } }); toast("Opened in your browser to download"); }
+  catch (e) { toast(e.message, true); }
+};
+
+function logFiltersFromHash() {
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  const f = {};
+  for (const k of LOG_FILTER_KEYS) f[k] = qs.get(k) || "";
+  if (!qs.has("since") && !qs.has("run_id") && !qs.has("until")) f.since = "24h";
+  if (f.since === "all") f.since = "";  // "Everything kept"
+  return f;
+}
+
+async function viewLogs() {
+  highlightNav("logs");
+  clearInterval(state.logTimer);
+  const f = logFiltersFromHash();
+  state.logFilters = f;
+  const stats = await api(`/api/logs/stats?since=${encodeURIComponent(["", "custom"].includes(f.since) || /^\d{4}-/.test(f.since) ? "7d" : f.since)}`);
+  state.logStats = stats;
+  const opt = (list, v) => list.map(([k, label]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(label)}</option>`).join("");
+  const simple = (list, v, all) => `<option value="">${all}</option>` + list.map((k) => `<option ${k === v ? "selected" : ""}>${esc(k)}</option>`).join("");
+  const custom = f.since && !LOG_RANGES.some(([k]) => k === f.since) || f.until;
+  const range = custom ? "custom" : f.since;
+  const level = (n) => (stats.by_level.find((r) => r.level === n) || { n: 0 }).n;
+  const problems = level("warning") + level("error") + level("critical");
+  const total = stats.by_level.reduce((a, r) => a + r.n, 0);
+  const maxDay = Math.max(1, ...stats.per_day.map((d) => d.total));
+  $("#main").innerHTML = `
+    <h1>Logs</h1>
+    <p class="muted" style="max-width:900px">Everything that happens in Keel, time-stamped: agent runs and stages, the orchestrator, hand-offs,
+      memory, tool runs, packs, calls from Claude and other AI apps, dashboard changes — and every error with its traceback.
+      Search it, follow it live, and export it for reports. Secrets are never written to the log.</p>
+    <div class="log-summary">
+      <div class="stat"><div class="n">${total}</div><div class="muted small">lines, last ${esc(stats.since)}</div></div>
+      <div class="stat ${level("error") + level("critical") ? "bad" : ""}" onclick="location.hash='${logHref({ level: "error", since: stats.since })}'">
+        <div class="n">${level("error") + level("critical")}</div><div class="muted small">errors</div></div>
+      <div class="stat ${level("warning") ? "warnish" : ""}" onclick="location.hash='${logHref({ level: "warning", since: stats.since })}'">
+        <div class="n">${level("warning")}</div><div class="muted small">warnings</div></div>
+      <div class="days" title="Lines per day (red: warnings and errors)">${stats.per_day.map((d) => `
+        <div class="day" title="${esc(d.day)}: ${d.total} lines, ${d.problems} warnings/errors">
+          <div class="bar" style="height:${Math.round((d.total / maxDay) * 46) + 2}px"><div class="bad" style="height:${d.total ? Math.round((d.problems / d.total) * 100) : 0}%"></div></div>
+          <div class="lbl">${esc(d.day.slice(5))}</div></div>`).join("") || `<span class="muted small">No activity yet.</span>`}</div>
+    </div>
+    ${problems ? `<details class="log-problems" ${level("error") + level("critical") ? "open" : ""}><summary><strong>Most frequent problems</strong> <span class="muted small">(last ${esc(stats.since)})</span></summary>
+      <table class="runs-table">${stats.top_problems.map((r) => `<tr class="clickable" onclick="location.hash='${esc(logHref({ event: r.event, component: r.component, level: "warning", since: stats.since }))}'">
+        <td>${r.n}×</td><td>${levelBadge(r.level)}</td><td class="mono small">${esc(r.component)}/${esc(r.event)}</td><td class="small">${esc(r.message.slice(0, 160))}</td></tr>`).join("")}</table></details>` : ""}
+    <form id="log-filters" class="log-filters">
+      <input name="q" value="${esc(f.q)}" placeholder='Search: words, "a phrase", -exclude' class="grow">
+      <select name="level">${opt(LOG_LEVELS, f.level)}</select>
+      <select name="component">${simple(stats.components, f.component, "All parts")}</select>
+      <select name="agent">${simple(stats.agents, f.agent, "All agents")}</select>
+      <select name="tool">${simple(stats.tools, f.tool, "All tools")}</select>
+      <input name="run_id" value="${esc(f.run_id)}" placeholder="Run #" size="5">
+      <select name="range">${opt(LOG_RANGES, range)}</select>
+      <span class="custom-range" ${range === "custom" ? "" : "hidden"}>
+        <input name="since" type="datetime-local" value="${esc(/^\d{4}-/.test(f.since) ? f.since.slice(0, 16) : "")}"> –
+        <input name="until" type="datetime-local" value="${esc(f.until ? f.until.slice(0, 16) : "")}"> <span class="muted small">UTC</span></span>
+      <label class="small inline"><input type="checkbox" name="archived" ${f.archived ? "checked" : ""}> include archives</label>
+      ${f.event ? `<span class="chip">event: ${esc(f.event)} <a href="${esc(logHref({ ...f, event: "" }))}">✕</a></span>` : ""}
+      <button class="btn primary">Search</button>
+      <button type="button" class="btn" id="log-live">● Live</button>
+      <a class="small" href="#/logs?since=24h">Reset</a>
+    </form>
+    <div class="log-bar"><span id="log-count" class="muted small"></span><span class="grow"></span>
+      ${logDownload(`/api/logs/export.csv?${logQuery(f)}`, "Export CSV")} ${logDownload(`/api/logs/export.jsonl?${logQuery(f)}`, "Export JSON lines")}</div>
+    <div id="log-results"></div>
+    <div id="log-more"></div>
+    <div id="log-maint"></div>`;
+  const form = $("#log-filters");
+  form.range.onchange = () => { form.querySelector(".custom-range").hidden = form.range.value !== "custom"; if (form.range.value !== "custom") form.requestSubmit(); };
+  for (const n of ["level", "component", "agent", "tool"]) form[n].onchange = () => form.requestSubmit();
+  form.archived.onchange = () => form.requestSubmit();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(form));
+    const out = { q: v.q, level: v.level, component: v.component, agent: v.agent, tool: v.tool, run_id: v.run_id.replace(/\D/g, ""),
+      event: f.event, archived: v.archived ? "1" : "" };
+    if (v.range === "custom") { out.since = v.since || "all"; out.until = v.until || ""; } else out.since = v.range || "all";
+    location.hash = logHref(out);
+  };
+  $("#log-live").onclick = toggleLive;
+  await loadLogs(false);
+  renderLogMaintenance(stats.maintenance);
+}
+
+function logQuery(f, extra = {}) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...f, ...extra })) if (v !== "" && v != null && k !== "range") p.set(k, v);
+  return p.toString();
+}
+
+async function loadLogs(more) {
+  const f = state.logFilters;
+  const offset = more ? state.logItems.length : 0;
+  const r = await api(`/api/logs?${logQuery(f, { limit: 200, offset })}`);
+  state.logItems = more ? state.logItems.concat(r.items) : r.items;
+  state.logTotal = r.total;
+  if (!more) state.logArchived = r.archived || [];
+  const rows = state.logItems.concat(state.logArchived);
+  $("#log-count").textContent = `${r.total} matching line${r.total === 1 ? "" : "s"} in the database` +
+    (state.logArchived.length ? ` + ${state.logArchived.length} from archives` : "") + ` · newest first · times in UTC`;
+  $("#log-results").innerHTML = rows.length ? `<table class="log-table"><thead><tr><th>Time (UTC)</th><th>Level</th><th>Where</th><th>What happened</th><th>Took</th></tr></thead>
+    <tbody>${rows.map(logRow).join("")}</tbody></table>` : `<div class="bempty">Nothing matches. Try a longer time range, fewer filters, or include archives.</div>`;
+  $("#log-more").innerHTML = state.logItems.length < r.total ? `<button class="btn" onclick="loadLogs(true)">Load older (${r.total - state.logItems.length} more)</button>` : "";
+  wireLogRows($("#log-results"));
+}
+window.loadLogs = loadLogs;
+
+function logRow(r) {
+  const where = [r.agent ? `<a href="${esc(logHref({ agent: r.agent, since: "7d" }))}">${esc(r.agent)}</a>` : "",
+    r.run_id ? `<a href="#/runs/${r.run_id}">run #${r.run_id}</a>` : "",
+    r.tool ? `<a href="${esc(logHref({ tool: r.tool, since: "7d" }))}">${esc(r.tool)}</a>` : ""].filter(Boolean).join(" · ");
+  return `<tr class="log-row sev-${esc(r.level)} ${r.archived ? "archived" : ""}" data-id="${r.id}" data-archived="${r.archived ? 1 : ""}">
+    <td class="mono small nowrap">${fmtTs(r.ts)}</td><td>${levelBadge(r.level)}</td>
+    <td class="small"><span class="mono">${esc(r.component)}/${esc(r.event)}</span>${where ? `<br>${where}` : ""}</td>
+    <td class="msg">${esc(r.message)}${r.trace ? ` <span class="badge err">traceback</span>` : ""}${r.archived ? ` <span class="badge">archived</span>` : ""}</td>
+    <td class="small nowrap muted">${r.duration_ms != null ? `${r.duration_ms} ms` : ""}</td></tr>`;
+}
+
+function wireLogRows(root) {
+  root.querySelectorAll("tr.log-row").forEach((tr) => (tr.onclick = (e) => {
+    if (e.target.closest("a")) return;
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains("log-detail")) { next.remove(); return; }
+    const r = [...state.logItems, ...(state.logArchived || [])].find((x) => String(x.id) === tr.dataset.id && !!x.archived === !!tr.dataset.archived);
+    if (!r) return;
+    let data = r.data;
+    try { data = JSON.stringify(JSON.parse(r.data), null, 2); } catch { /* keep text */ }
+    const t = new Date(r.ts).getTime();
+    const around = logHref({ since: new Date(t - 120000).toISOString(), until: new Date(t + 120000).toISOString(), level: "debug" });
+    const row = document.createElement("tr");
+    row.className = "log-detail";
+    row.innerHTML = `<td colspan="5"><div class="log-detail-body">
+      <div class="small muted">#${r.id} · ${esc(r.ts)} · process <strong>${esc(r.process || "-")}</strong> · asked by <strong>${esc(r.caller || "-")}</strong>
+        · <a href="${esc(around)}">Everything 2 minutes either side</a>
+        ${r.run_id ? ` · <a href="${esc(logHref({ run_id: r.run_id, since: "", level: "debug" }))}">Whole run #${r.run_id}</a>` : ""}</div>
+      <div class="msg-full">${esc(r.message)}</div>
+      ${data ? `<div class="small muted">Details</div><pre class="tool-output">${esc(data)}</pre>` : ""}
+      ${r.trace ? `<div class="small muted">Traceback</div><pre class="tool-output trace">${esc(r.trace)}</pre>` : ""}
+    </div></td>`;
+    tr.after(row);
+  }));
+}
+
+function toggleLive() {
+  const btn = $("#log-live");
+  if (state.logTimer) {
+    clearInterval(state.logTimer); state.logTimer = null;
+    btn.classList.remove("on"); btn.textContent = "● Live";
+    return;
+  }
+  btn.classList.add("on"); btn.textContent = "■ Stop live";
+  toast("Following new log lines as they happen");
+  const tick = async () => {
+    if (!location.hash.startsWith("#/logs")) { clearInterval(state.logTimer); state.logTimer = null; return; }
+    const after = Math.max(0, ...state.logItems.map((r) => r.id));
+    const { until, ...f } = state.logFilters;
+    try {
+      const r = await api(`/api/logs/tail?${logQuery(f, { after })}`);
+      if (!r.items.length) return;
+      state.logItems = r.items.slice().reverse().concat(state.logItems);
+      state.logTotal += r.items.length;
+      let tbody = $("#log-results tbody");
+      if (!tbody) { await loadLogs(false); return; }
+      const tmp = document.createElement("tbody");
+      tmp.innerHTML = r.items.slice().reverse().map(logRow).join("");
+      tmp.querySelectorAll("tr").forEach((tr) => tr.classList.add("fresh"));
+      wireLogRows(tmp);
+      tbody.prepend(...tmp.children);
+      $("#log-count").textContent = `${state.logTotal} matching lines · live`;
+    } catch (e) { /* the server may be restarting; try again next tick */ }
+  };
+  state.logTimer = setInterval(tick, 2000);
+}
+
+function renderLogMaintenance(m) {
+  const list = (items, kind) => items.length ? `<ul class="files">${items.map((x) => `<li>${logDownload(`/api/logs/download/${kind}/${encodeURIComponent(x.name)}`, esc(x.name), "link")}
+    <span class="muted small">${fmtBytes(x.bytes)} · ${esc(x.modified.replace("T", " ").slice(0, 16))}</span></li>`).join("")}</ul>` : `<p class="muted small">None yet.</p>`;
+  $("#log-maint").innerHTML = `<details class="option log-maint"><summary><strong>Retention, archives and backups</strong>
+      <span class="muted small">— kept ${m.retention_days ? `${m.retention_days} days` : "forever"}, archives ${m.archive_days ? `${m.archive_days} days` : "forever"}</span></summary>
+    <p>Lines stay searchable here for <strong>${m.retention_days ? `${m.retention_days} days` : "ever"}</strong>. After that they move (once a day, automatically)
+      into a compressed monthly archive, which is still searchable with <em>include archives</em>; archives are deleted after
+      <strong>${m.archive_days ? `${m.archive_days} days` : "never"}</strong>. A backup is one zip of everything: lines, archives and log files.
+      Last tidy-up: ${esc(m.last_prune ? m.last_prune.replace("T", " ").slice(0, 16) + " UTC" : "not yet")}.</p>
+    <div class="actions-row"><button class="btn" onclick="logsPrune()">Archive old lines now</button>
+      <button class="btn" onclick="logsBackup()">Back up logs now</button></div>
+    <div class="maint-grid">
+      <div><h3>Monthly archives</h3>${list(m.archives, "archive")}</div>
+      <div><h3>Backups <span class="muted small">(newest ${m.backups_keep} kept)</span></h3>${list(m.backups, "backup")}</div>
+      <div><h3>Log files</h3>${list(m.files, "file")}</div>
+    </div>
+    <p class="muted small">Change these with settings: <code>KEEL_LOG_RETENTION_DAYS</code> (now ${m.retention_days}),
+      <code>KEEL_LOG_ARCHIVE_DAYS</code> (now ${m.archive_days}), <code>KEEL_LOG_BACKUPS</code>, <code>KEEL_LOG_BACKUP_DIR</code>
+      (e.g. a synced or mounted folder) and <code>KEEL_LOG_LEVEL</code> (now ${esc(m.level)}). Folder: <code>${esc(m.logs_dir)}</code></p>
+  </details>`;
+}
+
+window.logsPrune = async () => {
+  try {
+    const r = await api("/api/logs/prune", { method: "POST", body: {} });
+    toast(r.skipped ? r.skipped : `Archived ${r.archived} line${r.archived === 1 ? "" : "s"}` + (r.deleted_archives.length ? `, deleted ${r.deleted_archives.length} old archives` : ""));
+    await viewLogs();
+  } catch (e) { toast(e.message, true); }
+};
+window.logsBackup = async () => {
+  try {
+    const r = await api("/api/logs/backup", { method: "POST", body: {} });
+    toast(`Backed up ${r.database_lines} lines to ${r.name}`);
+    renderLogMaintenance((await api("/api/logs/stats?since=7d")).maintenance);
+    $("#log-maint details").open = true;
+  } catch (e) { toast(e.message, true); }
+};
+
 // ---------------------------------------------------------------- router
 window.route = route;
 async function route() {
@@ -919,7 +1149,8 @@ async function route() {
   }
   state.dirty = false;
   state.lastHash = location.hash;
-  const parts = location.hash.replace(/^#\/?/, "").split("/");
+  const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+  if (parts[0] !== "logs") { clearInterval(state.logTimer); state.logTimer = null; }
   try {
     if (parts[0] === "skill") await viewSkill(parts[1], parts[2] ? decodeURIComponent(parts.slice(2).join("/")) : undefined);
     else if (parts[0] === "runs") await viewRuns(parts[1]);
@@ -931,6 +1162,7 @@ async function route() {
     else if (parts[0] === "tools") await (parts[1] ? viewTool(decodeURIComponent(parts[1])) : viewTools());
     else if (parts[0] === "talk") await viewTalk();
     else if (parts[0] === "profile") await viewProfile();
+    else if (parts[0] === "logs") await viewLogs();
     else viewOverview();
   } catch (e) {
     toast(e.message, true);

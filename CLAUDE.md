@@ -30,6 +30,11 @@
   `secrets` by name only — never put secret values in files or ask for them in chat. Built-in
   tools use only the standard library (they must run in the Mac app). Agents list tools under
   `agent.tools`; `tests/test_tools.py` checks every listed tool exists.
+- System log (`logs.py`, spec in docs/logging.md): log through `settings.log` (or `self._log` in
+  `service.py`) with a component, a short snake_case event and agent/run_id/tool where known —
+  not `print` (the MCP server owns stdout) and not new log tables. Log failures with `exc=` so the
+  traceback is kept. Never put secret values in messages or data (redaction is a safety net, not
+  a licence). Writing a log line must never raise.
 - Agents come from several sources: use `settings.skill_sources()` / `discover_agents(...)`,
   not `settings.skills_dir` alone, when listing agents (tools: `settings.tool_sources()`).
 - Cloud servers (`deploy/`): Caddy does HTTPS, the dashboard password and the MCP token; the

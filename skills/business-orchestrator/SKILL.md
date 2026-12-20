@@ -45,6 +45,10 @@ You can run them yourself with `run_tool` — e.g. `search-workspace` to answer 
 about…?" from past work. When an agent keeps needing information from a system it can't reach,
 suggest a hand-off to the tool-builder.
 
+**The system log** records every run, hand-off, tool call and error. When the owner asks "did
+anything break?" or a run or tool failed, check `search_logs` (e.g. `level: "warning"`,
+`since: "24h"`) or `get_log_stats` and report what went wrong and what to do about it.
+
 ## How the agents fit together
 
 ```

@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 import zipfile
 from http import HTTPStatus
@@ -24,6 +25,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import yaml
 
+from .. import logs as logs_mod
 from .. import paths
 from ..config import Settings
 from ..service import AgentService, ServiceError
@@ -41,6 +43,33 @@ class ApiError(Exception):
 
 
 # ---------------------------------------------------------------------------- helpers
+def _route_name(path: str) -> str:
+    """/api/runs/12/stages/brief/approve -> /api/runs/:id/stages/:name/approve (groups log lines)."""
+    parts = path.split("/")
+    out = []
+    for i, part in enumerate(parts):
+        if part.isdigit():
+            out.append(":id")
+        elif i > 0 and parts[i - 1] in ("stages", "files", "skills", "agents", "tools", "packs", "package", "handoffs", "memory"):
+            out.append(":name")
+        else:
+            out.append(part)
+    return "/".join(out)[:90]
+
+
+def _route_context(path: str) -> dict:
+    m = re.match(r"/api/runs/(\d+)", path)
+    if m:
+        return {"run_id": int(m.group(1))}
+    m = re.match(r"/api/tools/([^/]+)", path)
+    if m:
+        return {"tool": unquote(m.group(1))}
+    m = re.match(r"/api/(?:agents|skills|package)/([^/]+)", path)
+    if m:
+        return {"agent": unquote(m.group(1)).removesuffix(".zip")}
+    return {}
+
+
 def _within(base: Path, rel: str) -> Path:
     """Resolve ``rel`` under ``base``; refuse anything that escapes it."""
     target = (base / rel).resolve()
@@ -142,6 +171,61 @@ class Api:
         self.skills_dir = settings.skills_dir
         self.runs_dir = settings.runs_dir
         self.service = AgentService(settings, source="ui")
+
+    # ------------------------------------------------------------------ logs
+    def _log_filters(self, q: dict) -> dict:
+        return logs_mod.build_filters(q=q.get("q", ""), level=q.get("level") or None, component=q.get("component") or None,
+                                      agent=q.get("agent") or None, tool=q.get("tool") or None, run_id=q.get("run_id") or None,
+                                      event=q.get("event") or None, caller=q.get("caller") or None,
+                                      since=q.get("since") or None, until=q.get("until") or None)
+
+    def logs_search(self, q: dict) -> dict:
+        filters = self._log_filters(q)
+        limit = max(1, min(int(q.get("limit") or 100), 1000))
+        offset = max(0, int(q.get("offset") or 0))
+        items, total = self.settings.store().search_logs(limit=limit, offset=offset, **filters)
+        archived = []
+        if q.get("archived") in ("1", "true") and offset == 0:
+            archived = logs_mod.search_archives(self.settings, filters, limit=limit)
+        return {"items": items, "total": total, "limit": limit, "offset": offset, "archived": archived}
+
+    def logs_tail(self, q: dict) -> dict:
+        items = self.settings.store().logs_after(int(q.get("after") or 0), **self._log_filters(q))
+        return {"items": items}
+
+    def log_line(self, log_id: int) -> dict:
+        try:
+            return self.settings.store().get_log(log_id)
+        except KeyError as exc:
+            raise ApiError(str(exc), HTTPStatus.NOT_FOUND) from exc
+
+    def logs_stats(self, q: dict) -> dict:
+        since = logs_mod.parse_when(q.get("since") or "7d")
+        stats = self.settings.store().log_stats(since=since)
+        return {**stats, "since": q.get("since") or "7d", "maintenance": logs_mod.maintenance_info(self.settings),
+                "components": logs_mod.COMPONENTS, "levels": list(logs_mod.LEVELS),
+                "agents": sorted(self.service.agents()), "tools": sorted(self.service.tools())}
+
+    def logs_export(self, q: dict, fmt: str) -> tuple[str, str]:
+        rows = logs_mod.collect(self.settings, self._log_filters(q), limit=int(q.get("limit") or 100_000),
+                                archived=q.get("archived") in ("1", "true"))
+        from datetime import datetime
+
+        return logs_mod.export_text(rows, fmt), f"keel-logs-{datetime.now():%Y%m%d-%H%M}.{fmt}"
+
+    def log_download(self, kind: str, name: str) -> Path:
+        try:
+            return logs_mod.download_path(self.settings, kind, name)
+        except ValueError as exc:
+            raise ApiError(str(exc), HTTPStatus.NOT_FOUND) from exc
+
+    def logs_prune(self) -> dict:
+        return logs_mod.prune(self.settings)
+
+    def logs_backup(self) -> dict:
+        info = logs_mod.backup(self.settings)
+        info.pop("path", None)  # no server paths in the browser
+        return info
 
     def _sources(self) -> dict[str, Path]:
         return dict(self.settings.skill_sources())
@@ -453,6 +537,7 @@ def make_handler(api: Api):
             return host in ALLOWED_HOSTS
 
         def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None):
+            self._status = status
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
@@ -472,14 +557,38 @@ def make_handler(api: Api):
             return json.loads(self.rfile.read(length) or b"{}")
 
         def _dispatch(self, method: str):
+            """Route the request; log every change (POST/PUT/DELETE) and every failure."""
             if not self._host_ok():
                 return self._send(403, b"Forbidden host", "text/plain")
+            self._status, self._error, start = 200, "", time.monotonic()
+            path = urlparse(self.path).path
+            try:
+                self._route(method)
+            except Exception as exc:  # a bug: answer 500 and keep the traceback in the log
+                log_id = api.settings.log.exception("web", "request_failed", exc, data={"method": method, "path": path},
+                                                    caller="ui", duration_ms=int((time.monotonic() - start) * 1000))
+                try:
+                    self._json({"error": f"Something went wrong: {type(exc).__name__}: {exc}",
+                                "log_id": log_id}, 500)
+                except Exception:
+                    pass
+                return
+            if path.startswith("/api/") and (method != "GET" or self._status >= 400):
+                level = "info" if self._status < 400 else "warning"
+                level = "debug" if method == "GET" and self._status == 404 else level
+                api.settings.log.write(level, "web", f"{method} {_route_name(path)}", f"{method} {path} → {self._status}",
+                                       caller="ui", data={"status": self._status, **({"error": self._error} if self._status >= 400 else {})},
+                                       duration_ms=int((time.monotonic() - start) * 1000), **_route_context(path))
+
+        def _route(self, method: str):
             url = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             path = url.path
             try:
                 if method == "GET" and not path.startswith("/api/"):
                     return self._static(path)
+                if path.startswith("/api/logs"):
+                    return self._logs_route(method, path, q)
                 if method == "GET" and path == "/api/skills":
                     return self._json(api.list_skills())
                 if method == "GET" and path == "/api/skill-file":
@@ -565,9 +674,42 @@ def make_handler(api: Api):
                     return self._json(api.open_in_browser(self._body().get("url", "")))
                 raise ApiError("Not found", HTTPStatus.NOT_FOUND)
             except ApiError as exc:
+                self._error = str(exc)
                 self._json({"error": str(exc)}, exc.status)
             except json.JSONDecodeError:
+                self._error = "Invalid JSON"
                 self._json({"error": "Invalid JSON"}, 400)
+            except ValueError as exc:  # bad filter values and the like
+                self._error = str(exc)
+                self._json({"error": str(exc)}, 400)
+
+        def _logs_route(self, method: str, path: str, q: dict):
+            if method == "GET" and path == "/api/logs":
+                return self._json(api.logs_search(q))
+            if method == "GET" and path == "/api/logs/tail":
+                return self._json(api.logs_tail(q))
+            if method == "GET" and path == "/api/logs/stats":
+                return self._json(api.logs_stats(q))
+            m = re.fullmatch(r"/api/logs/(\d+)", path)
+            if method == "GET" and m:
+                return self._json(api.log_line(int(m.group(1))))
+            m = re.fullmatch(r"/api/logs/export\.(csv|jsonl)", path)
+            if method == "GET" and m:
+                text, name = api.logs_export(q, m.group(1))
+                ctype = "text/csv; charset=utf-8" if m.group(1) == "csv" else "application/x-ndjson; charset=utf-8"
+                return self._send(200, text.encode("utf-8"), ctype, {"Content-Disposition": f'attachment; filename="{name}"'})
+            m = re.fullmatch(r"/api/logs/download/(archive|backup|file)/([^/]+)", path)
+            if method == "GET" and m:
+                file = api.log_download(m.group(1), unquote(m.group(2)))
+                return self._send(200, file.read_bytes(), "application/octet-stream",
+                                  {"Content-Disposition": f'attachment; filename="{file.name}"'})
+            if method == "POST" and path == "/api/logs/prune":
+                self._body()
+                return self._json(api.logs_prune())
+            if method == "POST" and path == "/api/logs/backup":
+                self._body()
+                return self._json(api.logs_backup())
+            raise ApiError("Not found", HTTPStatus.NOT_FOUND)
 
         def _static(self, path: str):
             rel = "index.html" if path in ("/", "") else path.lstrip("/")
@@ -609,6 +751,9 @@ def start_server(settings: Settings | None = None, host: str = "127.0.0.1", port
 
 def serve(settings: Settings | None = None, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
     settings = settings or Settings()
+    logs_mod.install(settings, "ui")
+    settings.log.info("system", "server_started", f"Keel dashboard started on port {port}")
+    logs_mod.start_maintenance(settings)
     httpd = ThreadingHTTPServer((host, port), make_handler(Api(settings)))
     url = f"http://localhost:{port}"
     print(f"Keel UI running at {url}  (Ctrl-C to stop)")

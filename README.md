@@ -23,7 +23,7 @@ flowchart TB
     you(["You"])
 
     subgraph system["The structure: on your laptop or your own cloud server"]
-        mcp["<b>MCP server</b><br/>35 actions + a prompt per agent"]
+        mcp["<b>MCP server</b><br/>37 actions + a prompt per agent"]
         ui["<b>Dashboard</b><br/>guide · edit agents · try tools · board"]
         cli["<b>CLI</b>"]
         core["<b>Agent service</b><br/>runs stages · checkpoints · hand-offs"]
@@ -33,6 +33,7 @@ flowchart TB
         runs["<b>Runs</b><br/>every stage, versioned"]
         board["<b>Board + hand-offs</b><br/>agents propose work<br/>to each other"]
         memory["<b>Memory</b><br/>one standard store<br/>for all agents"]
+        logs["<b>System log</b><br/>every run, tool call and error<br/>search · live · export · archive"]
         db[("SQLite or Postgres")]
     end
 
@@ -54,6 +55,10 @@ flowchart TB
     runs --> db
     board --> db
     memory --> db
+    core -. "everything is logged" .-> logs
+    mcp -.-> logs
+    ui -.-> logs
+    logs --> db
     sources --> agents
     sources --> ktools
     ktools --> out
@@ -66,6 +71,7 @@ flowchart TB
 | **Agents** | Each agent is plain markdown (a Claude skill): a role, plus one file per stage. Edit it in the dashboard or any editor; there's no code to change. |
 | **Tools** | What agents can *do*: read web pages, search everything Keel knows, query your spreadsheets, post to Slack, call your CRM or any API. One standard format (`TOOL.md` plus a little code, or just an API description), with declared inputs, secrets and effects; anything that sends something outside asks you first. The **Tool Builder** agent writes new ones with you. See [docs/tools.md](docs/tools.md). |
 | **Packs** | Your own or an agency's private agents *and* tools live in their own git repos and plug in without being copied into this open-source repo. The **Agent Builder** agent writes new agents with you. |
+| **System log** | One searchable, time-stamped record of everything: every agent run and stage, the orchestrator, hand-offs, memory, tool calls, packs, calls from your AI apps, dashboard changes, and every failure with its traceback. Search and follow it live on the dashboard's **Logs** page, with `keel logs`, or by asking Claude; export CSV for reports. Old lines move into monthly archives automatically and can be backed up. See [docs/logging.md](docs/logging.md). |
 | **Runs** | Work moves one stage at a time and waits for your OK at each checkpoint. Every version is saved. |
 | **Board and hand-offs** | Agents suggest work for each other (the clarity interview leads to an offer, which leads to a blog post). The **Orchestrator** and the board keep track. |
 | **Memory** | One standard store that every agent, including ones other people write, uses to remember what it learned. |
@@ -178,6 +184,30 @@ Keel (`run_tool`). The dashboard's **Tools** page lets you try any tool with a f
 run, and paste in API keys. Keys are stored on your machine and never shown to Claude. Ask Claude
 *"Use Keel to build a tool that looks up a customer in our CRM"* and the **Tool Builder** agent
 designs, writes, tests and installs it with you. Full spec: [docs/tools.md](docs/tools.md).
+
+### Logs: what happened, and what went wrong
+
+Every part of Keel writes to one **system log**: agent runs and stage approvals, revisions,
+hand-offs, memory changes, tool runs (inputs, time taken, result), pack changes, each call from
+Claude or another AI app, every change made in the dashboard, and any error, with the full
+traceback. Each line is time-stamped (UTC) and tagged with its part (agent, orchestrator, tool,
+mcp, web, ...), agent, run and tool, so you can narrow down fast.
+
+- **Dashboard → Logs**: search (words, `"a phrase"`, `-exclude`), filter by level, part, agent,
+  tool, run and time range, click a line for its details and traceback or "everything 2 minutes
+  either side", follow new lines live, and export CSV or JSON lines for a report. The top shows
+  errors and warnings per day and the most frequent problems. Runs and tools link to their logs.
+- **Claude**: *"Check Keel's logs: did anything fail today?"* (`search_logs`, `get_log_stats`).
+  An unexpected error in an MCP call tells Claude the log line to look at.
+- **Terminal**: `keel logs tail -f`, `keel logs search slack --level error --since 7d`,
+  `keel logs stats`, `keel logs export --since 30d --out report.csv`.
+
+**Retention and backups.** Lines stay in the database for 90 days (`KEEL_LOG_RETENTION_DAYS`),
+then move, once a day and automatically, into compressed monthly archives (still searchable)
+that are kept for a year (`KEEL_LOG_ARCHIVE_DAYS`; 0 keeps forever). `keel logs backup` (or the
+dashboard button, or the cloud server's daily backup) zips every line, archive and log file;
+point `KEEL_LOG_BACKUP_DIR` at a synced or mounted folder to keep copies off the machine. Secrets
+are never written to the log. Full details: [docs/logging.md](docs/logging.md).
 
 ### Your own and your agency's agents and tools: packs
 
@@ -367,6 +397,10 @@ Data isn't copied between them. The skills themselves stay as markdown files in 
 | `KEEL_FALLBACKS` | `default` | server-side refusal fallbacks; `off` to disable |
 | `KEEL_DATABASE_URL` | SQLite file in `data/` | e.g. `postgresql+psycopg://agents:agents@localhost:5432/keel` |
 | `KEEL_RUNS_DIR` | `./runs` | where `export` writes markdown copies |
+| `KEEL_LOG_LEVEL` | `info` | lowest level kept: `debug`, `info`, `warning`, `error` |
+| `KEEL_LOG_RETENTION_DAYS` | `90` | days in the database before moving to archives (0 = forever) |
+| `KEEL_LOG_ARCHIVE_DAYS` | `365` | days monthly archives are kept (0 = forever) |
+| `KEEL_LOG_BACKUPS` / `KEEL_LOG_BACKUP_DIR` | `10` / `logs/backups` | how many log backups to keep, and where |
 | `LUMA_API_KEY` | — | for the (stub) Luma publisher |
 
 ## Repository layout
@@ -390,6 +424,7 @@ src/keel/
   tools.py         loads, checks and runs tools (command + http), secrets
   toolkit.py       helpers for writing a tool in Python
   store.py         database layer (SQLite or Postgres via SQLAlchemy)
+  logs.py          the system log: writing, redaction, search filters, retention, archives, backups
   desktop.py       installs the MCP server into Claude Desktop's config
   llm.py           Claude API wrapper (streaming, adaptive thinking, fallbacks)
   review.py        console / auto-approve reviewers
@@ -430,6 +465,8 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [x] Your own cloud server (AWS, Google Cloud, DigitalOcean) with HTTPS, password and MCP token
 - [ ] Per-user sign-in (OAuth) on hosted servers, for teams
 - [x] Tools layer: a standard TOOL.md format (command or http), secrets, effects and confirmations, Tool Builder agent, tools in packs
+- [x] System log: every agent, tool, MCP call and error in one searchable log, live tail, export, retention with monthly archives, backups
+- [ ] Send log alerts (e.g. errors to Slack or email) and ship logs to an external service (OpenTelemetry)
 - [ ] Tools that wrap other MCP servers, and OAuth sign-in for services that need it
 - [ ] Pack version requirements and a shared index of community packs
 - [ ] Scheduled daily check-in (reminder from the Mac app or Claude scheduled tasks)

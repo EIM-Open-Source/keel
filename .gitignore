@@ -11,6 +11,7 @@ build/
 runs/
 context/business-profile.md
 data/
+logs/
 
 # Installed agent packs (separate repos, possibly proprietary) — never commit them here
 packs/

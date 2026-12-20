@@ -137,6 +137,21 @@ tool-new: ## Start a new tool: make tool-new NAME=acme-crm-lookup [PACK=acme-age
 tool-check: ## Check every tool (or NAME=...) for mistakes
 	@$(RUN) tool check $(NAME)
 
+logs: ## Show recent log lines (Q="words" LEVEL=error SINCE=24h)
+	@$(RUN) logs search $(Q) $(if $(LEVEL),--level $(LEVEL)) --since $(or $(SINCE),24h)
+
+logs-tail: ## Follow the system log live (Ctrl-C to stop)
+	@$(RUN) logs tail -f
+
+logs-stats: ## Summary: errors and warnings by part and agent, most frequent problems (SINCE=7d)
+	@$(RUN) logs stats --since $(or $(SINCE),7d)
+
+logs-export: ## Export log lines for a report: make logs-export SINCE=30d OUT=report.csv
+	@$(RUN) logs export --since $(or $(SINCE),30d) --out $(or $(OUT),keel-logs.csv)
+
+logs-backup: ## Archive old lines, then zip every log line, archive and log file
+	@$(RUN) logs prune && $(RUN) logs backup
+
 # ---- Cloud: your own server on AWS, Google Cloud or DigitalOcean (see deploy/README.md) --
 # make deploy-aws                 create the server (DOMAIN=agents.example.com optional)
 # make deploy-aws CMD=credentials show the password and token again (also: ssh, update, info, down)

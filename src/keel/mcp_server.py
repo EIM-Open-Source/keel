@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import threading
+import time
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -59,6 +60,11 @@ something outside Keel: show the owner exactly what will be sent and pass confir
 they say yes. If a tool needs a secret (API key), never ask for it in chat: the owner adds it in
 the dashboard (Tools page). The tool-builder agent creates new tools with the owner.
 
+Everything Keel does is in its system log. When something fails, or the owner asks what happened
+or whether anything is going wrong, call search_logs (filter by level, agent, run_id, tool, time)
+or get_log_stats, and explain what you find in plain words. An unexpected error from a Keel
+action names its log line ("log #123"): look it up with search_logs before guessing.
+
 Agents have memory that lasts between runs. start_run and get_run include it ("memory": the
 collections the agent may save to and the latest entries). Use it, and call remember when
 something will help future runs (an owner preference -> lessons; a customer quote ->
@@ -69,21 +75,52 @@ edit agents.
 """
 
 
-def _reported(fn):
-    """Send expected problems (unknown agent, wrong stage...) back to Claude as readable errors."""
+# Calls that only read: logged at debug level so the log is not flooded by every look-up.
+QUIET_TOOLS = {"list_agents", "get_agent", "get_orchestrator_guide", "get_business_profile", "list_runs", "get_run",
+               "read_document", "get_status_board", "list_handoffs", "recall", "list_packs", "list_keel_tools",
+               "get_tool", "search_logs", "get_log_stats", "list_agent_destinations"}
 
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        except ServiceError as exc:
-            raise ToolError(str(exc)) from exc
 
-    return wrapper
+def _reporter(settings: Settings):
+    """Wrap each MCP tool: log the call (time taken, arguments with secrets redacted), send
+    expected problems (unknown agent, wrong stage...) back as readable errors, and turn any
+    unexpected failure into an error that names the log line holding the full traceback."""
+    log = settings.log
+
+    def _reported(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            start = time.monotonic()
+            context = {"agent": kwargs.get("agent") if isinstance(kwargs.get("agent"), str) else None,
+                       "run_id": kwargs.get("run_id") if isinstance(kwargs.get("run_id"), int) else None,
+                       "caller": "mcp"}
+            args_seen = {k: v for k, v in kwargs.items() if k not in ("content", "files", "value")}
+            try:
+                result = fn(*args, **kwargs)
+            except ServiceError as exc:
+                log.warning("mcp", fn.__name__, str(exc), data={"args": args_seen},
+                            duration_ms=int((time.monotonic() - start) * 1000), **context)
+                raise ToolError(str(exc)) from exc
+            except ToolError:
+                raise
+            except Exception as exc:
+                log_id = log.exception("mcp", fn.__name__, exc, data={"args": args_seen},
+                                       duration_ms=int((time.monotonic() - start) * 1000), **context)
+                ref = f" (log #{log_id}; see the Logs page in the dashboard)" if log_id else ""
+                raise ToolError(f"Keel hit an unexpected error in {fn.__name__}: {type(exc).__name__}: {exc}{ref}") from exc
+            level = "debug" if fn.__name__ in QUIET_TOOLS else "info"
+            log.write(level, "mcp", fn.__name__, f"{fn.__name__} called", data={"args": args_seen},
+                      duration_ms=int((time.monotonic() - start) * 1000), **context)
+            return result
+
+        return wrapper
+
+    return _reported
 
 
 def build_server(settings: Settings | None = None) -> MCPServer:
     service = AgentService(settings, source="mcp")
+    _reported = _reporter(service.settings)
     dashboard: dict = {}
     dashboard_lock = threading.Lock()
     server = MCPServer(name="keel", title="Keel", instructions=INSTRUCTIONS, version="0.1.0")
@@ -261,6 +298,42 @@ def build_server(settings: Settings | None = None) -> MCPServer:
             overwrite: Replace an existing agent with this name in the same destination.
         """
         return service.install_agent(destination, name, files, overwrite)
+
+    # ------------------------------------------------------------------ system log
+    @server.tool()
+    @_reported
+    def search_logs(query: str = "", level: str = "", component: str = "", agent: str = "", tool: str = "",
+                    run_id: int | None = None, since: str = "", until: str = "", limit: int = 50,
+                    include_archived: bool = False) -> dict:
+        """Search Keel's system log: every agent run and stage, hand-off, memory change, tool run,
+        pack change, MCP call, dashboard change and error, time-stamped (UTC). Use it when
+        something failed or the owner asks "what happened?". Lines with a traceback have "trace".
+
+        Args:
+            query: Words that must all appear (message, event, details, traceback); "a phrase" in
+                quotes; -word to exclude. Empty for everything.
+            level: Lowest level to include: debug, info, warning, error or critical.
+            component: agent, orchestrator, handoff, memory, tool, pack, mcp, web, cli, llm or system.
+            agent: Only lines about this agent, e.g. "blog-agent".
+            tool: Only lines about this tool, e.g. "csv-query".
+            run_id: Only lines about this run.
+            since: How far back: "30m", "24h", "7d", or a date/time like "2026-12-01".
+            until: End of the time range (same formats).
+            limit: Most lines to return (newest first, up to 500).
+            include_archived: Also search the monthly archives (lines older than the retention period).
+        """
+        return service.search_logs(query, level, component, agent, tool, run_id, since, until, limit, include_archived)
+
+    @server.tool()
+    @_reported
+    def get_log_stats(since: str = "7d") -> dict:
+        """Summarise the system log for a period: lines by level, component and agent, per day, and
+        the most frequent warnings and errors. Good for "is anything going wrong?" and reports.
+
+        Args:
+            since: How far back: "24h", "7d", "30d", or a date like "2026-12-01".
+        """
+        return service.log_stats(since)
 
     # ------------------------------------------------------------------ tools
     @server.tool()
@@ -446,7 +519,18 @@ def _add_agent_prompt(server: MCPServer, agent: dict) -> None:
 def main() -> None:
     if paths.app_mode():
         paths.seed_home()
-    build_server().run("stdio")
+    settings = Settings()
+    start_logging(settings, "mcp")
+    build_server(settings).run("stdio")
+
+
+def start_logging(settings: Settings, process: str) -> None:
+    """Catch unexpected errors, record the start, and keep log retention applied while serving."""
+    from . import logs
+
+    log = logs.install(settings, process)
+    log.info("system", "server_started", f"Keel {process} server started", data={"database": settings.store().backend})
+    logs.start_maintenance(settings)
 
 
 if __name__ == "__main__":

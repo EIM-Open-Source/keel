@@ -13,6 +13,12 @@ SKILLS = REPO / "skills"
 PG_URL = os.environ.get("KEEL_TEST_PG_URL")
 
 
+@pytest.fixture(autouse=True)
+def _private_logs(tmp_path, monkeypatch):
+    """Code that builds its own Settings() (the CLI, servers) must not write logs into the repo."""
+    monkeypatch.setenv("KEEL_LOGS_DIR", str(tmp_path / "logs"))
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Settings with an empty SQLite database in a temp folder (never the real data/)."""
@@ -23,6 +29,7 @@ def settings(tmp_path):
         packs_dir=tmp_path / "packs",
         tools_dir=REPO / "tools",
         files_dir=tmp_path / "files",
+        logs_dir=tmp_path / "logs",
         database_url=f"sqlite:///{tmp_path / 'test.db'}",
     )
 

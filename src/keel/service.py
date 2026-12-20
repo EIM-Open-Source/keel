@@ -33,6 +33,10 @@ class AgentService:
         self.source = source
 
     # ------------------------------------------------------------------ helpers
+    def _log(self, component: str, event: str, message: str, level: str = "info", **kw) -> int | None:
+        """One line in the system log (logs.py), marked with who asked (mcp, ui, cli)."""
+        return self.settings.log.write(level, component, event, message, caller=self.source, **kw)
+
     @property
     def store(self) -> Store:
         return self.settings.store()
@@ -109,6 +113,7 @@ class AgentService:
         path = self.settings.context_dir / "business-profile.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content.rstrip() + "\n", encoding="utf-8")
+        self._log("system", "profile_saved", f"Business profile saved ({len(content)} characters)")
         return {"saved": str(path)}
 
     # ------------------------------------------------------------------ runs
@@ -118,6 +123,8 @@ class AgentService:
             raise ServiceError(f"{agent} has no stages")
         ws = RunWorkspace.create(self.store, a.name, title, self.source)
         ws.save_brief(brief)
+        self._log("agent", "run_started", f"Started {a.name} run #{ws.run_id}: {title}", agent=a.name, run_id=ws.run_id,
+                  data={"stages": [s.name for s in a.stages], "brief_chars": len(brief)})
         return {
             "run_id": ws.run_id,
             "agent": a.name,
@@ -157,22 +164,32 @@ class AgentService:
         try:
             return fn(self.settings.packs_dir, *args)
         except packs_mod.PackError as exc:
+            self._log("pack", f"{fn.__name__}_failed", str(exc), level="error", data={"args": [str(a) for a in args]})
             raise ServiceError(str(exc)) from exc
 
     def add_pack(self, source: str) -> dict:
         pack = self._pack_call(packs_mod.add_pack, source)
         conflicts: list[str] = []
         discover_agents(self.settings.skill_sources(), conflicts)
+        problems = [c for c in conflicts if c.startswith(pack.name + ":")]
+        self._log("pack", "pack_added", f"Added pack {pack.name}", level="warning" if problems else "info",
+                  data={"source": source, "problems": problems})
         return {"added": pack.info(), "problems": [c for c in conflicts if c.startswith(pack.name + ":")]}
 
     def update_pack(self, name: str) -> dict:
-        return {"updated": name, "git": self._pack_call(packs_mod.update_pack, name)}
+        git = self._pack_call(packs_mod.update_pack, name)
+        self._log("pack", "pack_updated", f"Updated pack {name}", data={"git": git})
+        return {"updated": name, "git": git}
 
     def remove_pack(self, name: str, force: bool = False) -> dict:
-        return {"removed": name, "detail": self._pack_call(packs_mod.remove_pack, name, force)}
+        detail = self._pack_call(packs_mod.remove_pack, name, force)
+        self._log("pack", "pack_removed", f"Removed pack {name}", data={"force": force})
+        return {"removed": name, "detail": detail}
 
     def sync_pack(self, name: str, message: str) -> dict:
-        return {"synced": name, "detail": self._pack_call(packs_mod.sync_pack, name, message)}
+        detail = self._pack_call(packs_mod.sync_pack, name, message)
+        self._log("pack", "pack_synced", f"Synced pack {name}: {message}", data={"detail": detail})
+        return {"synced": name, "detail": detail}
 
     def new_pack(self, path: str, name: str, title: str = "", description: str = "", author: str = "",
                  license: str = "Proprietary") -> dict:
@@ -255,6 +272,8 @@ class AgentService:
             shutil.copytree(tmp, target)
         finally:
             shutil.rmtree(tmp.parent, ignore_errors=True)
+        self._log("agent", "agent_installed", f"Installed agent {name} into {destination}", agent=name,
+                  data={"stages": [s.name for s in skill.stages], "overwrite": overwrite})
         next_steps = ["Tools work now (start_run with this agent). Restart Claude Desktop to see it in the + menu."]
         if destination != "local":
             next_steps.append(f"It is saved in the {destination} pack's folder but not shared yet: call sync_pack "
@@ -324,10 +343,15 @@ class AgentService:
         try:
             result, ms = tools_mod.timed_run(t, inputs, self.settings, confirm)
         except tools_mod.ToolError as exc:
+            ms = getattr(exc, "duration_ms", 0)
             self.store.log_tool_run(name, t.source, self.source, False, json.dumps(inputs or {}, default=str),
-                                    str(exc), getattr(exc, "duration_ms", 0), run_id)
+                                    str(exc), ms, run_id)
+            self._log("tool", "tool_failed", str(exc) if str(exc).startswith(name) else f"{name} failed: {exc}", level="error", tool=name, run_id=run_id,
+                      duration_ms=ms, data={"inputs": inputs or {}, "source": t.source, "effects": t.effects})
             raise ServiceError(str(exc)) from exc
         summary = json.dumps(result["output"], ensure_ascii=False, default=str)
+        self._log("tool", "tool_run", f"{name} ran in {ms} ms", tool=name, run_id=run_id, duration_ms=ms,
+                  data={"inputs": inputs or {}, "source": t.source, "effects": t.effects, "output": summary[:500]})
         self.store.log_tool_run(name, t.source, self.source, True, json.dumps(inputs or {}, default=str),
                                 summary[:2000], ms, run_id)
         if run_id:
@@ -345,6 +369,8 @@ class AgentService:
             tools_mod.set_secret(name, value)
         except tools_mod.ToolError as exc:
             raise ServiceError(str(exc)) from exc
+        # The name only — never the value.
+        self._log("tool", "secret_set" if value else "secret_removed", f"Secret {name} {'saved' if value else 'removed'}")
         return {"secret": name, "set": bool(value)}
 
     def tool_destinations(self) -> list[dict]:
@@ -404,6 +430,8 @@ class AgentService:
         finally:
             shutil.rmtree(tmp.parent, ignore_errors=True)
         tool = tools_mod.load_tool(target)
+        self._log("tool", "tool_installed", f"Installed tool {name} into {destination}", tool=name,
+                  data={"effects": tool.effects, "secrets": len(tool.secrets), "overwrite": overwrite})
         next_steps = [f"Try it: run_tool {name} with sample inputs."]
         if tool.secrets:
             next_steps.append(f"The owner adds {', '.join(tool.secrets)} in the dashboard (Tools → {name}).")
@@ -442,6 +470,8 @@ class AgentService:
             self._workspace(run_id)
         saved = self.store.remember(scope, collection, content.strip(), key=(key or "").strip() or None,
                                     data=json.dumps(data, ensure_ascii=False) if data else None, tags=tags, source_run_id=run_id)
+        self._log("memory", "memory_saved", f"{scope}/{collection}: {content.strip()[:120]}", agent=agent, run_id=run_id,
+                  data={"id": saved.get("id"), "key": key, "scope": scope, "collection": collection})
         return {**saved, "note": "Replaced the earlier entry with this key." if saved["created_at"] != saved["updated_at"] else "Saved."}
 
     def recall(self, agent: str | None = None, collection: str | None = None, query: str = "", limit: int = 30) -> list[dict]:
@@ -450,9 +480,11 @@ class AgentService:
 
     def forget(self, memory_id: int) -> dict:
         try:
-            return {"forgotten": self.store.forget(int(memory_id))}
+            gone = self.store.forget(int(memory_id))
         except KeyError as exc:
             raise ServiceError(str(exc)) from exc
+        self._log("memory", "memory_forgotten", f"Forgot memory #{memory_id} ({gone.get('scope')}/{gone.get('collection')})")
+        return {"forgotten": gone}
 
     def memory_context(self, agent: AgentSkill) -> dict:
         """What an agent is told at the start of a run: what it may remember, and what it already knows."""
@@ -485,7 +517,10 @@ class AgentService:
             self._workspace(from_run_id)
         if not title.strip() or not brief.strip():
             raise ServiceError("A hand-off needs a title and a brief")
-        return self.store.create_handoff(agent, title.strip(), brief.strip(), why.strip(), from_run_id)
+        h = self.store.create_handoff(agent, title.strip(), brief.strip(), why.strip(), from_run_id)
+        self._log("handoff", "handoff_proposed", f"Hand-off #{h['id']} to {agent}: {title.strip()}", agent=agent,
+                  run_id=from_run_id, data={"handoff_id": h["id"], "why": why.strip()})
+        return h
 
     def list_handoffs(self, status: str | None = "proposed") -> list[dict]:
         return self.store.list_handoffs(status=status or None)
@@ -512,10 +547,14 @@ class AgentService:
         result = self.start_run(h["agent"], h["title"], brief)
         self.store.update_handoff(h["id"], status="started", run_id=result["run_id"])
         self.store.log(result["run_id"], "from_handoff", f"#{h['id']}")
+        self._log("handoff", "handoff_started", f"Hand-off #{h['id']} started as {h['agent']} run #{result['run_id']}",
+                  agent=h["agent"], run_id=result["run_id"], data={"handoff_id": h["id"], "from_run_id": h["from_run_id"]})
         return {**result, "handoff_id": h["id"], "source_run": source}
 
     def dismiss_handoff(self, handoff_id: int, reason: str = "") -> dict:
         h = self._handoff(handoff_id)
+        self._log("handoff", "handoff_dismissed", f"Hand-off #{h['id']} dismissed" + (f": {reason.strip()}" if reason.strip() else ""),
+                  agent=h["agent"], data={"handoff_id": h["id"]})
         return self.store.update_handoff(h["id"], status="dismissed", note=reason.strip())
 
     def status_board(self) -> dict:
@@ -569,6 +608,8 @@ class AgentService:
         st = self._stage(a, stage)
         ref = ws.save(st.output, content)
         ws.mark_draft(st.name)
+        self._log("agent", "stage_saved", f"{a.name} run #{ws.run_id}: saved {st.name} ({ref})", agent=a.name,
+                  run_id=ws.run_id, data={"stage": st.name, "chars": len(content)})
         return {"saved": ref, "status": "draft", "reminder": "Show this to the owner and ask them to approve it or give feedback."}
 
     def approve_stage(self, run_id: int, stage: str) -> dict:
@@ -578,11 +619,19 @@ class AgentService:
         output = ws.load(st.output)
         if output is None:
             raise ServiceError(f"Nothing saved for stage {stage!r} yet; call save_stage_output first.")
-        notes = on_stage_approved(a.name, st, output, ws, self.settings)
+        try:
+            notes = on_stage_approved(a.name, st, output, ws, self.settings)
+        except Exception as exc:
+            self._log("agent", "stage_hook_failed", f"{a.name} run #{ws.run_id}: after approving {st.name}: {exc}",
+                      level="error", agent=a.name, run_id=ws.run_id, exc=exc)
+            raise
         ws.mark_approved(st.name)
+        self._log("agent", "stage_approved", f"{a.name} run #{ws.run_id}: approved {st.name}", agent=a.name,
+                  run_id=ws.run_id, data={"stage": st.name, "notes": notes})
         nxt = self._next_stage(a, ws)
         if nxt is None:
             ws.set_status("completed")
+            self._log("agent", "run_completed", f"{a.name} run #{ws.run_id} completed", agent=a.name, run_id=ws.run_id)
             return {"approved": stage, "notes": notes, "run_complete": True, "next_stage": None}
         return {"approved": stage, "notes": notes, "run_complete": False, "next_stage": self._stage_payload(a, nxt)}
 
@@ -591,6 +640,8 @@ class AgentService:
         a = self._agent(ws.run.agent)
         st = self._stage(a, stage)
         ws.mark_revising(st.name, feedback)
+        self._log("agent", "revision_requested", f"{a.name} run #{ws.run_id}: revise {st.name}", agent=a.name,
+                  run_id=ws.run_id, data={"stage": st.name, "feedback": feedback})
         return {
             "stage": self._stage_payload(a, st.name),
             "current_output": ws.load(st.output) or "",
@@ -657,6 +708,35 @@ class AgentService:
 
     def run_events(self, run_id: int) -> list[dict]:
         return self.store.list_events(self._workspace(run_id).run_id)
+
+    # ------------------------------------------------------------------ system log
+    def search_logs(self, query: str = "", level: str = "", component: str = "", agent: str = "", tool: str = "",
+                    run_id: int | None = None, since: str = "", until: str = "", limit: int = 50,
+                    include_archived: bool = False) -> dict:
+        from . import logs
+
+        try:
+            filters = logs.build_filters(q=query, level=level or None, component=component or None, agent=agent or None,
+                                         tool=tool or None, run_id=run_id, since=since or None, until=until or None)
+        except ValueError as exc:
+            raise ServiceError(str(exc)) from exc
+        limit = max(1, min(int(limit or 50), 500))
+        items, total = self.store.search_logs(limit=limit, **filters)
+        archived = logs.search_archives(self.settings, filters, limit=limit) if include_archived else []
+        trim = lambda r: {k: v for k, v in r.items() if v not in (None, "") and k not in ("severity", "process")}  # noqa: E731
+        return {"total": total, "showing": len(items), "lines": [trim(r) for r in items],
+                "archived_lines": [trim(r) for r in archived]}
+
+    def log_stats(self, since: str = "7d") -> dict:
+        from . import logs
+
+        try:
+            stats = self.store.log_stats(since=logs.parse_when(since or "7d"))
+        except ValueError as exc:
+            raise ServiceError(str(exc)) from exc
+        info = logs.maintenance_info(self.settings)
+        return {**stats, "since": since or "7d", "retention_days": info["retention_days"],
+                "archive_days": info["archive_days"], "archives": [a["name"] for a in info["archives"]]}
 
     def export_run(self, run_id: int, out_dir: Path | None = None) -> dict:
         folder = self._workspace(run_id).export(out_dir or self.settings.runs_dir)

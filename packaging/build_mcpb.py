@@ -49,6 +49,8 @@ TOOLS = [
     ("remember", "Save something an agent should know in future runs"),
     ("recall", "Search agent and business memory"),
     ("forget", "Delete a memory entry"),
+    ("search_logs", "Search the system log: runs, tools, hand-offs, errors"),
+    ("get_log_stats", "Summarise warnings and errors for a period"),
     ("list_packs", "Installed agent packs and where new agents can go"),
     ("add_pack", "Install an agent pack from a git repository or folder"),
     ("update_pack", "Pull the latest version of an agent pack"),

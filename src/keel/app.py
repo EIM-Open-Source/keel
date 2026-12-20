@@ -67,6 +67,9 @@ def main(argv: list[str] | None = None) -> None:
 
     settings = Settings()
     settings.store()  # create the database before the first page loads
+    from .mcp_server import start_logging
+
+    start_logging(settings, "app")
     port = int(os.environ.get("KEEL_PORT", "8765"))
     httpd, url = start_server(settings, port=port)
     start_page = f"{url}/#/welcome"
