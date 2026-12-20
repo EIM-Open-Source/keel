@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Business Agents</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">◆</span> Business Agents</div>
+  <nav>
+    <a href="#/" data-nav="overview">Agents</a>
+    <a href="#/runs" data-nav="runs">Runs</a>
+    <a href="#/desktop" data-nav="desktop">Use with Claude Desktop</a>
+  </nav>
+  <button class="btn primary" id="new-agent-btn">+ New agent</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="side-label">Top level</div>
+    <ul id="side-top"></ul>
+    <div class="side-label">Specialist agents</div>
+    <ul id="side-agents"></ul>
+    <div class="side-label" id="side-other-label" hidden>Other skills</div>
+    <ul id="side-other"></ul>
+  </aside>
+  <main id="main"><p class="muted">Loading…</p></main>
+</div>
+
+<dialog id="new-agent-dialog">
+  <form method="dialog" id="new-agent-form">
+    <h2>New agent</h2>
+    <p class="muted">Creates <code>skills/&lt;name&gt;/</code> from the template with one starter stage.</p>
+    <label>Name <small>(lowercase-with-hyphens)</small><input name="name" placeholder="newsletter-agent" required pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+    <label>Title<input name="title" placeholder="Newsletter Agent"></label>
+    <label>Description <small>(when should Claude use it?)</small>
+      <textarea name="description" rows="3" required placeholder="Plans and writes the monthly customer newsletter. Use when someone wants a newsletter or email campaign."></textarea></label>
+    <p class="form-error" hidden></p>
+    <div class="actions"><button value="cancel" class="btn" formnovalidate>Cancel</button><button class="btn primary" value="create">Create agent</button></div>
+  </form>
+</dialog>
+
+<dialog id="new-stage-dialog">
+  <form method="dialog" id="new-stage-form">
+    <h2>Add a stage</h2>
+    <label>Stage name <small>(lowercase-with-hyphens)</small><input name="name" placeholder="research" required pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+    <label>Title<input name="title" placeholder="Research — what do we need to know?"></label>
+    <p class="form-error" hidden></p>
+    <div class="actions"><button value="cancel" class="btn" formnovalidate>Cancel</button><button class="btn primary" value="create">Add stage</button></div>
+  </form>
+</dialog>
+
+<div id="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

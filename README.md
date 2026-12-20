@@ -48,6 +48,7 @@ make auth         # sign in to Claude in your browser (or set ANTHROPIC_API_KEY 
 make blog  BRIEF="Customers keep asking how long onboarding takes"
 make event BRIEF="Virtual workshop on AI for accountants, late March"
 make chat         # talk to the orchestrator; it delegates to the right agent
+make ui           # local web UI: see the agents, edit their skills, read run outputs
 make help         # all targets (test, list, check, clean, ...)
 ```
 
@@ -65,6 +66,32 @@ business-agents publish-event runs/event-agent/<dir> --platform dry-run
 ```
 
 Outputs land in `runs/<agent>/<timestamp>-<title>/` — one markdown file per stage.
+
+## Local UI
+
+`make ui` opens http://localhost:8765 — a small local app (standard library only, no login,
+listens on your machine only) where you can:
+
+- **See the agents**: the orchestrator and every specialist, with each one's stages as a workflow.
+- **Read and edit the Claude skills**: preview or edit `SKILL.md` and every stage file; saves
+  are checked so you can't break an agent (bad frontmatter or a missing stage is refused).
+- **Create agents and add stages** from the template, right in the browser.
+- **Browse runs**: every stage output saved under `runs/`, with approved stages ticked —
+  whether it came from the Python runner or from Claude Code.
+- **Download skills as .zip** for Claude Desktop / Claude.ai, with a step-by-step guide.
+
+Use `make ui PORT=9000` for another port.
+
+## Using the agents in Claude Desktop
+
+1. **Claude Code in Claude Desktop (recommended):** open this folder in the Code tab. The
+   skills load from `.claude/skills`, Claude reads `context/business-profile.md`, and it saves
+   each stage under `runs/` — open `make ui` alongside to watch the run fill in.
+2. **Claude Desktop / Claude.ai chat:** `make package-skills` (or the download buttons in the
+   UI) creates one zip per skill in `dist/skills/`. Upload them under Settings → Capabilities →
+   Skills, and put your business profile in a Claude Project so every chat knows your business.
+3. **Connectors:** add Claude Desktop connectors for the tools you publish to (calendar,
+   drive, design tools…). The skills tell Claude to ask before publishing anything.
 
 ## Configuration
 
@@ -96,6 +123,7 @@ src/business_agents/
   workspace.py     run folders on disk
   agents/          optional Python hooks per agent (validate & export JSON)
   integrations/    publishers: dry-run, Luma (stub)
+  web/             local UI server + static page (make ui)
   cli.py
 tests/             run without an API key (fake LLM)
 Makefile           setup, test, and run shortcuts (`make help`)
@@ -115,6 +143,8 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [ ] Luma publisher (stub — needs endpoint and fields from Luma's API docs)
 - [ ] CMS publishers (WordPress, Webflow, Ghost)
 - [ ] Image/video generation hooks (e.g. Canva) for the media stage
+- [x] Local UI to browse, edit and create agents and view runs
+- [ ] MCP server so Claude Desktop chats can list agents and save runs into `runs/`
 - [ ] More agents: newsletter, social, webinar follow-up, case study, sales one-pager
 
 ## License

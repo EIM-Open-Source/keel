@@ -1,0 +1,343 @@
+"""Local web UI: browse agents and their Claude skills, edit them, and view run outputs.
+
+Standard library only. Binds to 127.0.0.1 and has no login, so it is meant for your own
+machine. Start it with ``business-agents ui`` or ``make ui``.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import shutil
+import webbrowser
+import zipfile
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+import yaml
+
+from ..config import Settings
+from ..skills import load_skill, parse_frontmatter
+
+STATIC_DIR = Path(__file__).parent / "static"
+NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+
+
+class ApiError(Exception):
+    def __init__(self, message: str, status: HTTPStatus = HTTPStatus.BAD_REQUEST):
+        super().__init__(message)
+        self.status = status
+
+
+# ---------------------------------------------------------------------------- helpers
+def _within(base: Path, rel: str) -> Path:
+    """Resolve ``rel`` under ``base``; refuse anything that escapes it."""
+    target = (base / rel).resolve()
+    if base.resolve() not in target.parents and target != base.resolve():
+        raise ApiError("Path is outside the allowed folder", HTTPStatus.FORBIDDEN)
+    return target
+
+
+def _dump_skill_md(meta: dict, body: str) -> str:
+    front = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=1000).strip()
+    return f"---\n{front}\n---\n\n{body.strip()}\n"
+
+
+def skill_summary(folder: Path) -> dict:
+    meta, _ = parse_frontmatter((folder / "SKILL.md").read_text(encoding="utf-8"))
+    info = {
+        "name": folder.name,
+        "title": (meta.get("agent") or {}).get("title") or folder.name.replace("-", " ").title(),
+        "description": meta.get("description", ""),
+        "is_agent": bool(meta.get("agent")),
+        "file": f"{folder.name}/SKILL.md",
+        "stages": [],
+        "error": None,
+    }
+    if info["is_agent"]:
+        try:
+            skill = load_skill(folder)
+            stage_files = {
+                parse_frontmatter(f.read_text(encoding="utf-8"))[0].get("name", f.stem): f.name
+                for f in sorted((folder / "stages").glob("*.md"))
+            }
+            info["stages"] = [
+                {"name": s.name, "title": s.title, "output": s.output, "file": f"{folder.name}/stages/{stage_files[s.name]}"}
+                for s in skill.stages
+            ]
+        except Exception as exc:  # show broken skills in the UI instead of hiding them
+            info["error"] = str(exc)
+    return info
+
+
+def validate_skill_file(path: Path, content: str) -> None:
+    """Raise ApiError if saving ``content`` to ``path`` would break the skill."""
+    if path.suffix != ".md":
+        raise ApiError("Only markdown files can be edited")
+    if not content.startswith("---"):
+        raise ApiError("File must start with YAML frontmatter (a line with ---)")
+    try:
+        meta, _ = parse_frontmatter(content)
+    except (yaml.YAMLError, ValueError) as exc:
+        raise ApiError(f"Frontmatter is not valid YAML: {exc}") from exc
+    if path.name == "SKILL.md":
+        if meta.get("name") != path.parent.name:
+            raise ApiError(f"Frontmatter 'name' must be '{path.parent.name}' (the folder name)")
+        if not meta.get("description"):
+            raise ApiError("Frontmatter needs a 'description' so Claude knows when to use the skill")
+        if len(str(meta["description"])) > 1024:
+            raise ApiError("'description' must be 1024 characters or fewer")
+    elif not meta.get("name"):
+        raise ApiError("Stage frontmatter needs a 'name'")
+
+
+def package_skill_zip(folder: Path) -> bytes:
+    """Zip a skill for upload to Claude Desktop / Claude.ai.
+
+    The ``agent:`` block is a key only this project uses, so it is left out of the packaged
+    SKILL.md; the stage table in the body still tells Claude the order.
+    """
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(folder.rglob("*")):
+            if f.is_dir() or f.name.startswith("."):
+                continue
+            arc = f"{folder.name}/{f.relative_to(folder).as_posix()}"
+            if f.name == "SKILL.md" and f.parent == folder:
+                meta, body = parse_frontmatter(f.read_text(encoding="utf-8"))
+                clean = {k: meta[k] for k in ("name", "description") if k in meta}
+                zf.writestr(arc, _dump_skill_md(clean, body))
+            else:
+                zf.write(f, arc)
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------- API
+class Api:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.skills_dir = settings.skills_dir
+        self.runs_dir = settings.runs_dir
+
+    def _skill_folder(self, name: str) -> Path:
+        if not NAME_RE.match(name):
+            raise ApiError("Invalid skill name")
+        folder = self.skills_dir / name
+        if not (folder / "SKILL.md").exists():
+            raise ApiError(f"No skill named {name}", HTTPStatus.NOT_FOUND)
+        return folder
+
+    def list_skills(self) -> dict:
+        skills = [skill_summary(p.parent) for p in sorted(self.skills_dir.glob("*/SKILL.md"))]
+        return {"skills": skills, "skills_dir": str(self.skills_dir), "runs_dir": str(self.runs_dir)}
+
+    def read_skill_file(self, rel: str) -> dict:
+        path = _within(self.skills_dir, rel)
+        if not path.is_file():
+            raise ApiError("File not found", HTTPStatus.NOT_FOUND)
+        return {"path": rel, "content": path.read_text(encoding="utf-8")}
+
+    def write_skill_file(self, rel: str, content: str) -> dict:
+        path = _within(self.skills_dir, rel)
+        if not path.is_file():
+            raise ApiError("File not found", HTTPStatus.NOT_FOUND)
+        validate_skill_file(path, content)
+        skill_folder = path.parent if path.name == "SKILL.md" else path.parent.parent
+        backup = path.read_text(encoding="utf-8")
+        path.write_text(content if content.endswith("\n") else content + "\n", encoding="utf-8")
+        summary = skill_summary(skill_folder)
+        if summary["error"]:  # e.g. a stage listed in SKILL.md no longer exists: undo
+            path.write_text(backup, encoding="utf-8")
+            raise ApiError(f"Not saved: {summary['error']}")
+        return {"saved": rel, "skill": summary}
+
+    def create_agent(self, name: str, title: str, description: str) -> dict:
+        if not NAME_RE.match(name or ""):
+            raise ApiError("Name must be lowercase words separated by hyphens, e.g. newsletter-agent")
+        if not description:
+            raise ApiError("A description is required")
+        folder = self.skills_dir / name
+        if folder.exists():
+            raise ApiError(f"{name} already exists")
+        template = self.skills_dir.parent / "templates" / "agent"
+        if not template.is_dir():
+            raise ApiError(f"Agent template not found at {template}", HTTPStatus.INTERNAL_SERVER_ERROR)
+        shutil.copytree(template, folder)
+        meta, body = parse_frontmatter((folder / "SKILL.md").read_text(encoding="utf-8"))
+        meta.update(name=name, description=description)
+        meta["agent"]["title"] = title or name
+        body = body.replace("# My New Agent", f"# {title or name}", 1)
+        (folder / "SKILL.md").write_text(_dump_skill_md(meta, body), encoding="utf-8")
+        return {"skill": skill_summary(folder)}
+
+    def add_stage(self, skill: str, name: str, title: str) -> dict:
+        folder = self._skill_folder(skill)
+        if not NAME_RE.match(name or ""):
+            raise ApiError("Stage name must be lowercase words separated by hyphens, e.g. research")
+        skill_md = folder / "SKILL.md"
+        meta, body = parse_frontmatter(skill_md.read_text(encoding="utf-8"))
+        stages = meta.setdefault("agent", {}).setdefault("stages", [])
+        if name in stages:
+            raise ApiError(f"Stage {name} already exists")
+        number = len(stages) + 1
+        filename = f"{number:02d}-{name}.md"
+        (folder / "stages").mkdir(exist_ok=True)
+        (folder / "stages" / filename).write_text(
+            f"---\nname: {name}\ntitle: {json.dumps(title or name)}\noutput: {filename}\ncheckpoint: true\n---\n\n"
+            "Goal: one sentence on what this stage decides or produces.\n\nProduce:\n1. ...\n\n"
+            "End with **Open questions** for the owner.\n",
+            encoding="utf-8",
+        )
+        stages.append(name)
+        skill_md.write_text(_dump_skill_md(meta, body), encoding="utf-8")
+        return {"skill": skill_summary(folder), "file": f"{skill}/stages/{filename}"}
+
+    def list_runs(self) -> dict:
+        """Run folders are runs/<agent>/<run>/. run.json is optional (Claude chats may not write one)."""
+        runs = []
+        if self.runs_dir.exists():
+            folders = [d for d in self.runs_dir.glob("*/*") if d.is_dir()]
+            for run in sorted(folders, key=lambda d: d.name, reverse=True):
+                meta_file = run / "run.json"
+                meta = {}
+                if meta_file.exists():
+                    try:
+                        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                    except json.JSONDecodeError:
+                        meta = {}
+                runs.append(
+                    {
+                        "path": run.relative_to(self.runs_dir).as_posix(),
+                        "agent": meta.get("agent", run.parent.name),
+                        "title": meta.get("title", run.name),
+                        "created_at": meta.get("created_at", ""),
+                        "approved_stages": meta.get("approved_stages", []),
+                        "files": sorted(f.name for f in run.iterdir() if f.is_file() and f.name != "run.json"),
+                    }
+                )
+        return {"runs": runs}
+
+    def read_run_file(self, rel: str) -> dict:
+        path = _within(self.runs_dir, rel)
+        if not path.is_file():
+            raise ApiError("File not found", HTTPStatus.NOT_FOUND)
+        return {"path": rel, "content": path.read_text(encoding="utf-8")}
+
+    def desktop_info(self) -> dict:
+        repo = self.skills_dir.parent
+        return {"repo_dir": str(repo), "skills_dir": str(self.skills_dir)}
+
+
+# ---------------------------------------------------------------------------- HTTP
+def make_handler(api: Api):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "BusinessAgentsUI/0.1"
+
+        def log_message(self, fmt, *args):  # quieter console
+            if not self.path.startswith("/api/"):
+                return
+            super().log_message(fmt, *args)
+
+        # -- guards: local only, and only our own page may write ----------------
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            return host in ALLOWED_HOSTS
+
+        def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, data, status: int = 200):
+            self._send(status, json.dumps(data).encode(), "application/json")
+
+        def _body(self) -> dict:
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                raise ApiError("Expected application/json", HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+            length = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(length) or b"{}")
+
+        def _dispatch(self, method: str):
+            if not self._host_ok():
+                return self._send(403, b"Forbidden host", "text/plain")
+            url = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            path = url.path
+            try:
+                if method == "GET" and not path.startswith("/api/"):
+                    return self._static(path)
+                if method == "GET" and path == "/api/skills":
+                    return self._json(api.list_skills())
+                if method == "GET" and path == "/api/skill-file":
+                    return self._json(api.read_skill_file(q.get("path", "")))
+                if method == "PUT" and path == "/api/skill-file":
+                    body = self._body()
+                    return self._json(api.write_skill_file(body.get("path", ""), body.get("content", "")))
+                if method == "POST" and path == "/api/agents":
+                    b = self._body()
+                    return self._json(api.create_agent(b.get("name", ""), b.get("title", ""), b.get("description", "")), 201)
+                m = re.fullmatch(r"/api/agents/([^/]+)/stages", path)
+                if method == "POST" and m:
+                    b = self._body()
+                    return self._json(api.add_stage(unquote(m.group(1)), b.get("name", ""), b.get("title", "")), 201)
+                m = re.fullmatch(r"/api/package/([^/]+)\.zip", path)
+                if method == "GET" and m:
+                    folder = api._skill_folder(unquote(m.group(1)))
+                    data = package_skill_zip(folder)
+                    return self._send(200, data, "application/zip",
+                                      {"Content-Disposition": f'attachment; filename="{folder.name}.zip"'})
+                if method == "GET" and path == "/api/runs":
+                    return self._json(api.list_runs())
+                if method == "GET" and path == "/api/run-file":
+                    return self._json(api.read_run_file(q.get("path", "")))
+                if method == "GET" and path == "/api/desktop":
+                    return self._json(api.desktop_info())
+                raise ApiError("Not found", HTTPStatus.NOT_FOUND)
+            except ApiError as exc:
+                self._json({"error": str(exc)}, exc.status)
+            except json.JSONDecodeError:
+                self._json({"error": "Invalid JSON"}, 400)
+
+        def _static(self, path: str):
+            rel = "index.html" if path in ("/", "") else path.lstrip("/")
+            file = _within(STATIC_DIR, rel)
+            if not file.is_file():
+                return self._send(404, b"Not found", "text/plain")
+            types = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+            self._send(200, file.read_bytes(), types.get(file.suffix, "application/octet-stream"))
+
+        def do_GET(self):
+            self._dispatch("GET")
+
+        def do_PUT(self):
+            self._dispatch("PUT")
+
+        def do_POST(self):
+            self._dispatch("POST")
+
+    return Handler
+
+
+def serve(settings: Settings | None = None, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
+    settings = settings or Settings()
+    httpd = ThreadingHTTPServer((host, port), make_handler(Api(settings)))
+    url = f"http://localhost:{port}"
+    print(f"Business Agents UI running at {url}  (Ctrl-C to stop)")
+    print(f"Skills: {settings.skills_dir}\nRuns:   {settings.runs_dir}")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        httpd.server_close()

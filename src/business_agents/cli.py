@@ -75,6 +75,26 @@ def cmd_publish_event(settings: Settings, args) -> int:
     return 0
 
 
+def cmd_ui(settings: Settings, args) -> int:
+    from .web.server import serve
+
+    serve(settings, port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
+def cmd_package_skills(settings: Settings, args) -> int:
+    from .web.server import package_skill_zip
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for skill_md in sorted(settings.skills_dir.glob("*/SKILL.md")):
+        target = out / f"{skill_md.parent.name}.zip"
+        target.write_bytes(package_skill_zip(skill_md.parent))
+        print(f"✅ {target}")
+    print("Upload these in Claude Desktop / Claude.ai under Settings → Capabilities → Skills.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="business-agents", description="Skill-driven AI agents for business work.")
     sub = p.add_subparsers(dest="command", required=True)
@@ -98,6 +118,14 @@ def build_parser() -> argparse.ArgumentParser:
     pub.add_argument("run_dir")
     pub.add_argument("--platform", choices=["dry-run", "luma"], default="dry-run")
     pub.set_defaults(func=cmd_publish_event)
+    ui = sub.add_parser("ui", help="Open the local web UI to browse and edit agents")
+    ui.add_argument("--port", type=int, default=8765)
+    ui.add_argument("--no-browser", action="store_true", help="Don't open a browser tab")
+    ui.set_defaults(func=cmd_ui)
+
+    pkg = sub.add_parser("package-skills", help="Zip each skill for upload to Claude Desktop / Claude.ai")
+    pkg.add_argument("--out", default="dist/skills")
+    pkg.set_defaults(func=cmd_package_skills)
     return p
 
 

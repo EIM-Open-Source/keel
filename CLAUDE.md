@@ -5,7 +5,9 @@
   (frontmatter `name`, `title`, `output`, `checkpoint`). Python loads these files; don't
   duplicate prompt text in Python.
 - When acting as an agent here, follow its SKILL.md: one stage at a time, save outputs in
-  `runs/<agent>/<slug>/`, stop for review after each stage, never invent facts.
+  `runs/<agent-name>/<YYYYMMDD-HHMMSS>-<slug>/` with a `run.json` (see the SKILL.md), stop for
+  review after each stage, never invent facts.
+- `make ui` serves `src/business_agents/web/` (stdlib only, localhost only); keep it dependency-free.
 - Read `context/business-profile.md` (if it exists) before doing any agent work.
 - Never publish to an external platform (event platforms, CMSs, social) without the user's
   explicit approval of the final content.

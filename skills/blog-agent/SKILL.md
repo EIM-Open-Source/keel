@@ -55,7 +55,14 @@ or gives feedback (apply the feedback and re-present).
 
 ## When used inside Claude Code / Claude.ai
 
-Read the stage file for the current stage before doing it. If a `context/business-profile.md`
+Read the stage file for the current stage before doing it. If `context/business-profile.md`
 exists in the project, read it first: it holds the business's voice, audience and offers.
-Save each stage's output as a markdown file in `runs/blog/<post-slug>/` named after the stage
-(for example `01-clarity.md`) so work can be resumed.
+
+If you can write files, keep the run in `runs/blog-agent/<YYYYMMDD-HHMMSS>-<post-slug>/` so it
+can be resumed and shows up in the local UI (`make ui`):
+- `00-brief.md` — the request, in the owner's words.
+- One file per stage, named as the stage's `output` (for example `01-clarity.md`).
+- `run.json` — `{"agent": "blog-agent", "title": "...", "created_at": "<YYYYMMDD-HHMMSS>", "approved_stages": [...]}`;
+  add a stage's name to `approved_stages` when the owner approves it.
+
+Without file access (for example in a chat), present each stage in the conversation instead.

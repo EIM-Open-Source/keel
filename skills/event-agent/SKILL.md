@@ -49,6 +49,16 @@ or gives feedback (apply it and re-present).
 ## When used inside Claude Code / Claude.ai
 
 Read the stage file for the current stage before doing it. If `context/business-profile.md`
-exists, read it first. Save each stage's output in `runs/event/<event-slug>/`. If an event
-platform connector or API is available (for example Luma), only create or publish the event
-after the user explicitly approves the final listing.
+exists in the project, read it first: it holds the business's voice, audience and offers.
+
+If you can write files, keep the run in `runs/event-agent/<YYYYMMDD-HHMMSS>-<event-slug>/` so it
+can be resumed and shows up in the local UI (`make ui`):
+- `00-brief.md` — the request, in the owner's words.
+- One file per stage, named as the stage's `output` (for example `01-concept.md`).
+- `run.json` — `{"agent": "event-agent", "title": "...", "created_at": "<YYYYMMDD-HHMMSS>", "approved_stages": [...]}`;
+  add a stage's name to `approved_stages` when the owner approves it.
+
+Without file access (for example in a chat), present each stage in the conversation instead.
+
+If an event platform connector or API is available (for example Luma), only create or publish
+the event after the user explicitly approves the final listing.

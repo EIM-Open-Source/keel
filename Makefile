@@ -6,7 +6,7 @@ BIN    := $(VENV)/bin
 PROFILE := context/business-profile.md
 
 .DEFAULT_GOAL := help
-.PHONY: help setup venv install profile env auth check test list blog event chat clean distclean
+.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat clean distclean
 
 help: ## Show this help
 	@echo "Business Agents"
@@ -22,7 +22,8 @@ setup: install profile env check ## One-step setup: venv, dependencies, business
 	@echo "✅ Setup complete. Next steps:"
 	@echo "   1. Edit $(PROFILE) with your business details"
 	@echo "   2. Sign in to Claude: make auth   (or put ANTHROPIC_API_KEY in .env)"
-	@echo "   3. Try it: make blog BRIEF=\"Customers keep asking how onboarding works\""
+	@echo "   3. See your agents: make ui"
+	@echo "   4. Try one: make blog BRIEF=\"Customers keep asking how onboarding works\""
 
 $(BIN)/python:
 	@$(PYTHON) -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"' \
@@ -60,6 +61,12 @@ test: install ## Run the test suite (no API key needed)
 
 list: install ## List the available agents
 	@$(BIN)/business-agents list
+
+ui: install ## Open the local web UI (browse, visualize and edit agents)
+	@$(BIN)/business-agents ui $(if $(PORT),--port $(PORT))
+
+package-skills: install ## Zip each skill into dist/skills/ for Claude Desktop / Claude.ai
+	@$(BIN)/business-agents package-skills
 
 # The CLI reads .env-style variables from the environment; load .env if present.
 RUN = set -a; [ -f .env ] && . ./.env; set +a; $(BIN)/business-agents
