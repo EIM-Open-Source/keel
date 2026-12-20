@@ -130,10 +130,13 @@ ask Claude to `search_logs`, or on the server:
 sudo -u keel bash -c 'set -a; . /etc/keel/env; /opt/keel/.venv/bin/keel logs search --level error --since 24h'
 ```
 
-Lines are kept in the database for 90 days, then moved into monthly archives in
-`/var/lib/keel/logs/archive` (kept a year). The daily `keel-backup` also writes a zip of all logs
+Lines are also written as daily files in `/var/lib/keel/logs/`, one folder per agent and tool
+(plus `orchestrator/`, `handoffs/`, `memory/`, `packs/`, `system/` and `errors/`). They are
+kept 90 days, then moved into monthly archives in `/var/lib/keel/logs/archive/<folder>/`
+(kept a year). The daily `keel-backup` also writes a zip of all logs
 to `/var/lib/keel/backups`. To change how long logs are kept, add for example
-`KEEL_LOG_RETENTION_DAYS=30` and `KEEL_LOG_ARCHIVE_DAYS=730` to `/etc/keel/env` and
+`KEEL_LOG_RETENTION_DAYS=30`, `KEEL_LOG_FOLDER_RETENTION=errors=365` and
+`KEEL_LOG_ARCHIVE_DAYS=730` to `/etc/keel/env` and
 `sudo systemctl restart keel-ui keel-mcp`. The services' own start-up messages are in
 `journalctl -u keel-ui -u keel-mcp`.
 

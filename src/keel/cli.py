@@ -269,7 +269,7 @@ def _log_filters(args) -> dict:
 
     return logs.build_filters(q=" ".join(getattr(args, "words", None) or []), level=args.level, component=args.component,
                               agent=args.agent, tool=args.tool, run_id=args.run, event=getattr(args, "event", None),
-                              since=args.since, until=getattr(args, "until", None))
+                              since=args.since, until=getattr(args, "until", None), folder=getattr(args, "folder", None))
 
 
 def cmd_logs(settings: Settings, args) -> int:
@@ -352,19 +352,43 @@ def cmd_logs(settings: Settings, args) -> int:
             else:
                 sys.stdout.write(text)
             return 0
+        if args.logs_cmd == "folders":
+            folders = logs.folders_info(settings)
+            if args.json:
+                print(json.dumps(folders, indent=2))
+                return 0
+            print(f"{settings.logs_dir}/")
+            for f in folders:
+                kept = f"{f['retention_days']} days" if f["retention_days"] else "forever"
+                size = f"{(f['bytes'] + f['archive_bytes']) // 1024 + 1} KB" if f["days"] or f["archives"] else "empty"
+                span = f"{f['oldest']} … {f['newest']}" if f["days"] else "-"
+                print(f"  {f['folder'] + '/':<28} {len(f['days']):>4} days  {span:<25} "
+                      f"{len(f['archives']):>3} archived months  {size:>8}  kept {kept}")
+            print("\nAbout the folders:")
+            for name, about in logs.FOLDERS.items():
+                print(f"  {name + '/':<14} {about}")
+            return 0
+        if args.logs_cmd == "zip":
+            data, name = logs.folder_zip(settings, args.folder_path, since=logs.parse_when(args.since),
+                                         until=logs.parse_when(args.until), include_archives=not args.no_archives)
+            out = Path(args.out or name)
+            out.write_bytes(data)
+            print(f"Wrote {out} ({len(data) // 1024 + 1} KB)")
+            return 0
         if args.logs_cmd == "prune":
             result = logs.prune(settings, retention_days=args.days)
             if result["skipped"]:
                 print(f"Skipped: {result['skipped']}")
                 return 1
-            print(f"Archived {result['archived']} lines older than {result['retention_days'] or '∞'} days"
-                  + (f" into {', '.join(result['files'])}" if result["files"] else ""))
+            print(f"Archived {result['archived']} lines past retention"
+                  + (f" into archive/{', archive/'.join(result['files'])}" if result["files"] else "")
+                  + (f"; removed {result['deleted_day_files']} daily files" if result["deleted_day_files"] else ""))
             if result["deleted_archives"]:
                 print(f"Deleted archives older than {result['archive_days']} days: {', '.join(result['deleted_archives'])}")
             return 0
         if args.logs_cmd == "backup":
             info = logs.backup(settings, Path(args.to).expanduser() if args.to else None)
-            print(f"Backed up {info['database_lines']} database lines, archives and log files to {info['path']} "
+            print(f"Backed up {info['database_lines']} database lines and {info['files']} log files to {info['path']} "
                   f"({info['bytes'] // 1024 + 1} KB)")
             if info["removed_old_backups"]:
                 print(f"Removed older backups: {', '.join(info['removed_old_backups'])}")
@@ -542,6 +566,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--tool")
         sp.add_argument("--run", type=int, help="run id")
         sp.add_argument("--event", help="e.g. tool_failed")
+        sp.add_argument("--folder", help="what one log folder holds: agents/blog-agent, tools/csv-query, errors, system, ...")
         sp.add_argument("--since", help="30m, 24h, 7d, or a date like 2026-12-01")
         sp.add_argument("--until")
 
@@ -565,9 +590,17 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--out", help="file to write (default: print)")
     t.add_argument("--limit", type=int, default=100_000)
     t.add_argument("--archived", action="store_true", help="include the monthly archives")
+    t = lsub.add_parser("folders", help="The log folders (one per agent and tool, ...), how much each holds and keeps")
+    t.add_argument("--json", action="store_true")
+    t = lsub.add_parser("zip", help="Zip one folder's daily files (and archives) for a period")
+    t.add_argument("folder_path", metavar="folder", help="e.g. agents/blog-agent, tools, errors")
+    t.add_argument("--since", help="30m, 24h, 7d, or a date")
+    t.add_argument("--until")
+    t.add_argument("--no-archives", action="store_true", help="only the daily files")
+    t.add_argument("--out", help="zip file to write (default: a name with the folder and date)")
     t = lsub.add_parser("prune", help="Archive lines older than the retention period now")
     t.add_argument("--days", type=int, help="override KEEL_LOG_RETENTION_DAYS for this run")
-    t = lsub.add_parser("backup", help="Zip every log line, archive and log file")
+    t = lsub.add_parser("backup", help="Zip every log line and the whole log folder tree")
     t.add_argument("--to", help="folder for the backup (default: KEEL_LOG_BACKUP_DIR or <home>/logs/backups)")
     lg.set_defaults(func=cmd_logs)
 

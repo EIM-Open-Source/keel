@@ -287,3 +287,9 @@ tr.clickable:hover td { background: var(--bg); }
 .actions-row { display: flex; gap: 8px; margin: 8px 0; }
 .log-table td .mono { word-break: normal; overflow-wrap: anywhere; }
 .log-table th:nth-child(3), .log-table td:nth-child(3) { min-width: 200px; }
+.folders-table { width: 100%; }
+.folders-table tr.folder-row { cursor: pointer; }
+.folders-table tr.folder-row:hover td { background: var(--bg); }
+.folders-table tr.empty-folder td { color: var(--muted); }
+.folders-table ul.day-files { columns: 3; column-gap: 24px; margin: 4px 0 4px 24px; }
+.folders-table ul.day-files li { break-inside: avoid; display: flex; gap: 8px; }

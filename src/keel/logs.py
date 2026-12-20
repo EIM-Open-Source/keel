@@ -6,19 +6,26 @@ so when something goes wrong you can find it in one place, see what led up to it
 the lines out for a report.
 
 Where lines go
-  * the ``logs`` table in Keel's database (SQLite or Postgres): what the dashboard's Logs page,
-    ``keel logs ...`` and the ``search_logs`` MCP tool search;
-  * a plain JSON-lines file per process in ``<home>/logs/`` (``keel-mcp.log``, ``keel-ui.log``,
-    ``keel-cli.log``; rotated at 5 MB, 5 kept) — still there if the database is not.
+  * the ``logs`` table in Keel's database (SQLite or Postgres): the search index that the
+    dashboard's Logs page, ``keel logs ...`` and the ``search_logs`` MCP tool use;
+  * a folder tree of daily JSON-lines files in ``<home>/logs/``, one folder per agent and per
+    part of Keel, so the logs can be browsed and handed over without a database:
+
+        agents/<agent>/YYYY-MM-DD.jsonl     orchestrator/   tools/<tool>/   handoffs/
+        memory/   packs/   system/   errors/ (every warning and error, from anywhere)
+
+    The files also catch lines the database could not take (locked, down, disk full).
 
 Retention and backups
-  * Lines older than ``KEEL_LOG_RETENTION_DAYS`` (default 90; 0 = keep forever) are moved out of
-    the database into monthly archives ``<home>/logs/archive/keel-logs-YYYY-MM.jsonl.gz``.
-    This happens by itself about once a day (``keel logs prune`` runs it now).
-  * Archives older than ``KEEL_LOG_ARCHIVE_DAYS`` (default 365; 0 = keep forever) are deleted.
+  * Lines older than their folder's retention (``KEEL_LOG_RETENTION_DAYS``, default 90, or a
+    per-folder value from ``KEEL_LOG_FOLDER_RETENTION`` such as ``tools=30,errors=365``; 0 =
+    forever) leave the database and the daily files and are appended to monthly archives in the
+    same layout: ``archive/agents/<agent>/YYYY-MM.jsonl.gz``. Done about once a day by itself
+    (``keel logs prune`` runs it now). Warnings and errors are kept at least as long as errors/.
+  * Archives older than ``KEEL_LOG_ARCHIVE_DAYS`` (default 365; 0 = forever) are deleted.
   * ``keel logs backup`` (and the dashboard's Backup button, and the cloud server's daily
-    backup) writes one zip of everything — the lines in the database, the archives and the
-    files — to ``<home>/logs/backups`` or ``KEEL_LOG_BACKUP_DIR``, keeping the newest
+    backup) writes one zip of everything — the lines in the database and the whole folder tree
+    — to ``<home>/logs/backups`` or ``KEEL_LOG_BACKUP_DIR``, keeping the newest
     ``KEEL_LOG_BACKUPS`` (default 10).
 
 Secrets are never logged: values of anything named like a secret, token, password or key,
@@ -34,7 +41,6 @@ import gzip
 import io
 import json
 import logging
-import logging.handlers
 import os
 import re
 import sys
@@ -49,9 +55,21 @@ from pathlib import Path
 LEVELS = {"debug": 10, "info": 20, "warning": 30, "error": 40, "critical": 50}
 COMPONENTS = ["agent", "orchestrator", "handoff", "memory", "tool", "pack", "mcp", "web", "cli", "llm", "system"]
 ORCHESTRATOR = "business-orchestrator"
-ARCHIVE_RE = re.compile(r"^keel-logs-(\d{4})-(\d{2})\.jsonl\.gz$")
+DAY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.jsonl$")  # a day's lines in a folder
+MONTH_RE = re.compile(r"^(?:keel-logs-)?(\d{4})-(\d{2})\.jsonl\.gz$")  # a month's archive (keel-logs-*: older flat layout)
 BACKUP_RE = re.compile(r"^keel-logs-\d{8}-\d{6}\.zip$")
-FILE_RE = re.compile(r"^keel-[a-z]+\.log(\.\d+)?$")
+SEGMENT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*$")
+# The folders of the log tree, in the order the dashboard shows them.
+FOLDERS = {
+    "agents": "One folder per agent: its runs, stages, revisions and what was generated",
+    "orchestrator": "The business orchestrator: routing, briefs, the board",
+    "tools": "One folder per tool: every run with inputs, time taken and result or error",
+    "handoffs": "Work agents proposed for each other, started and dismissed",
+    "memory": "What agents remembered and forgot",
+    "packs": "Packs added, updated, synced and removed",
+    "system": "Servers starting, calls from AI apps, dashboard changes, CLI, crashes",
+    "errors": "Every warning and error from anywhere, in one place (also in its own folder)",
+}
 REDACTED = "[redacted]"
 
 _process = "cli"
@@ -135,31 +153,11 @@ class EventLog:
 
     def __init__(self, settings):
         self.settings = settings
-        self._file: logging.Logger | None = None
-        self._lock = threading.Lock()
+        self._made: set[Path] = set()
 
     @property
     def min_severity(self) -> int:
         return LEVELS.get(str(self.settings.log_level).lower(), 20)
-
-    def _file_logger(self) -> logging.Logger | None:
-        if self._file is None:
-            with self._lock:
-                if self._file is None:
-                    logger = logging.getLogger(f"keel.file.{id(self)}")
-                    logger.propagate = False
-                    logger.setLevel(logging.DEBUG)
-                    try:
-                        folder = self.settings.logs_dir
-                        folder.mkdir(parents=True, exist_ok=True)
-                        handler = logging.handlers.RotatingFileHandler(
-                            folder / f"keel-{_process}.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8")
-                        handler.setFormatter(logging.Formatter("%(message)s"))
-                        logger.addHandler(handler)
-                    except OSError:
-                        logger.addHandler(logging.NullHandler())
-                    self._file = logger
-        return self._file
 
     def write(self, level: str, component: str, event: str, message: str = "", *, agent: str | None = None,
               run_id: int | None = None, tool: str | None = None, caller: str | None = None, data=None,
@@ -198,10 +196,7 @@ class EventLog:
             except Exception as db_exc:  # the database is down or locked: the file still has it
                 row["db_error"] = f"{type(db_exc).__name__}: {db_exc}"[:500]
             try:
-                logger = self._file_logger()
-                if logger:
-                    logger.info(json.dumps({**row, "id": log_id, "ts": row["ts"].isoformat(timespec="milliseconds")},
-                                           default=str, ensure_ascii=False))
+                self._append({**row, "id": log_id, "ts": row["ts"].isoformat(timespec="milliseconds")})
             except Exception:
                 pass
             if row.get("db_error") and severity >= 40:
@@ -211,6 +206,22 @@ class EventLog:
             return None
         finally:
             _guard.busy = False
+
+    def _append(self, row: dict) -> None:
+        """Add the line to its folder's file for the day (and to errors/ for warnings and errors)."""
+        line = (json.dumps(row, default=str, ensure_ascii=False) + "\n").encode("utf-8")
+        folders = [folder_for(row)] + (["errors"] if row["severity"] >= 30 else [])
+        for folder in folders:
+            directory = self.settings.logs_dir / folder
+            if directory not in self._made:
+                directory.mkdir(parents=True, exist_ok=True)
+                self._made.add(directory)
+            # One write with O_APPEND: lines from several Keel processes don't interleave.
+            fd = os.open(directory / f"{row['ts'][:10]}.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            try:
+                os.write(fd, line)
+            finally:
+                os.close(fd)
 
     def debug(self, component: str, event: str, message: str = "", **kw):
         return self.write("debug", component, event, message, **kw)
@@ -257,7 +268,7 @@ class _PythonLogHandler(logging.Handler):
         super().__init__(level=logging.WARNING)
 
     def emit(self, record: logging.LogRecord) -> None:
-        if record.name.startswith("keel.file") or _settings is None:
+        if _settings is None:
             return
         exc = record.exc_info[1] if record.exc_info else None
         get_log(_settings).write(record.levelname.lower(), "system", record.name[:100], record.getMessage(),
@@ -320,13 +331,16 @@ def parse_when(value: str | None) -> datetime | None:
 
 def build_filters(*, q: str = "", level: str | None = None, component: str | None = None, agent: str | None = None,
                   tool: str | None = None, run_id=None, event: str | None = None, caller: str | None = None,
-                  since: str | None = None, until: str | None = None) -> dict:
-    """Turn user-facing options (``level`` = at least this level) into Store filters."""
+                  since: str | None = None, until: str | None = None, folder: str | None = None) -> dict:
+    """Turn user-facing options (``level`` = at least this level; ``folder`` = what that log
+    folder holds) into Store filters."""
     filters: dict = {"query": q or ""}
+    if folder:
+        filters.update(folder_filters(folder))
     if level:
         if level.lower() not in LEVELS:
             raise ValueError(f"Unknown level {level!r}. Use one of: {', '.join(LEVELS)}")
-        filters["min_severity"] = LEVELS[level.lower()]
+        filters["min_severity"] = max(LEVELS[level.lower()], filters.get("min_severity") or 0)
     for key, value in (("component", component), ("agent", agent), ("tool", tool), ("event", event), ("caller", caller)):
         if value:
             filters[key] = value
@@ -337,10 +351,15 @@ def build_filters(*, q: str = "", level: str | None = None, component: str | Non
 
 
 def matches(row: dict, *, query: str = "", min_severity: int | None = None, levels=None, component=None, agent=None,
-            tool=None, run_id=None, event=None, caller=None, since=None, until=None) -> bool:
+            tool=None, run_id=None, event=None, caller=None, since=None, until=None, components=None,
+            no_agent: bool = False, no_tool: bool = False) -> bool:
     """The same filters as Store.search_logs, for archived lines."""
     from .store import parse_log_query
 
+    if components and row.get("component") not in components:
+        return False
+    if (no_agent and row.get("agent")) or (no_tool and row.get("tool")):
+        return False
     if min_severity and row.get("severity", 0) < min_severity:
         return False
     if levels and row.get("level") not in levels:
@@ -391,7 +410,104 @@ def collect(settings, filters: dict, limit: int = 100_000, archived: bool = Fals
     return rows[-limit:]
 
 
-# ---------------------------------------------------------------------------- archives and retention
+# ---------------------------------------------------------------------------- the folder tree
+def _safe(name: str | None) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "-", str(name or ""))[:100].lstrip(".-")
+    return cleaned or "_other"
+
+
+def folder_for(row: dict) -> str:
+    """Which folder a line belongs in (warnings and errors are also copied to errors/)."""
+    component, agent, tool = row.get("component"), row.get("agent"), row.get("tool")
+    if component in ("agent", "llm"):
+        return f"agents/{_safe(agent)}" if agent else "agents/_other"
+    if component == "orchestrator":
+        return "orchestrator"
+    if component == "tool":
+        return f"tools/{_safe(tool)}" if tool else "tools/_other"
+    if component in ("handoff", "memory", "pack"):
+        return {"handoff": "handoffs", "memory": "memory", "pack": "packs"}[component]
+    return "system"
+
+
+def folder_filters(folder: str) -> dict:
+    """Search filters that select exactly the lines a folder holds."""
+    parts = [p for p in str(folder).strip("/").split("/") if p]
+    if not parts or parts[0] not in FOLDERS or len(parts) > 2 or (len(parts) == 2 and parts[0] not in ("agents", "tools")):
+        raise ValueError(f"Unknown log folder {folder!r}. Use one of: {', '.join(FOLDERS)}, agents/<agent>, tools/<tool>")
+    top, sub = parts[0], (parts[1] if len(parts) == 2 else None)
+    if top == "agents":
+        f: dict = {"components": ["agent", "llm"]}
+        if sub == "_other":
+            f["no_agent"] = True
+        elif sub:
+            f["agent"] = sub
+        return f
+    if top == "tools":
+        f = {"component": "tool"}
+        if sub == "_other":
+            f["no_tool"] = True
+        elif sub:
+            f["tool"] = sub
+        return f
+    if top == "errors":
+        return {"min_severity": 30}
+    if top == "system":
+        return {"components": ["mcp", "web", "cli", "system"]}
+    return {"component": {"orchestrator": "orchestrator", "handoffs": "handoff", "memory": "memory", "packs": "pack"}[top]}
+
+
+def _folder_retention_map(settings) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for part in str(settings.log_folder_retention or "").split(","):
+        if "=" in part:
+            key, value = part.split("=", 1)
+            try:
+                out[key.strip().strip("/")] = int(value)
+            except ValueError:
+                continue
+    return out
+
+
+def retention_for(settings, folder: str) -> int:
+    """Days a folder's lines stay in the database and daily files (0 = forever). The most
+    specific setting wins: agents/blog-agent=180 over agents=60 over KEEL_LOG_RETENTION_DAYS."""
+    rules = _folder_retention_map(settings)
+    parts = folder.strip("/").split("/")
+    for i in range(len(parts), 0, -1):
+        key = "/".join(parts[:i])
+        if key in rules:
+            return rules[key]
+    return int(settings.log_retention_days or 0)
+
+
+def _row_retention(settings, row: dict) -> int:
+    days = retention_for(settings, folder_for(row))
+    if row.get("severity", 0) >= 30:  # warnings and errors are kept at least as long as errors/
+        errors = retention_for(settings, "errors")
+        days = 0 if 0 in (days, errors) else max(days, errors)
+    return days
+
+
+def _rel(path: Path, base: Path) -> str:
+    return path.relative_to(base).as_posix()
+
+
+def day_files(settings, folder: str = "") -> list[Path]:
+    """Daily files under ``folder`` (all of them by default), oldest first."""
+    base = settings.logs_dir
+    root = base / folder if folder else base
+    if not root.is_dir():
+        return []
+    out = []
+    for path in root.rglob("*.jsonl"):
+        rel = path.relative_to(base).parts
+        if rel[0] in ("archive", "backups") or not DAY_RE.match(path.name):
+            continue
+        out.append(path)
+    return sorted(out, key=lambda p: (p.name, str(p)))
+
+
 def archive_dir(settings) -> Path:
     return settings.logs_dir / "archive"
 
@@ -400,13 +516,36 @@ def backup_dir(settings) -> Path:
     return settings.log_backup_dir or settings.logs_dir / "backups"
 
 
-def archives(settings) -> list[Path]:
-    folder = archive_dir(settings)
-    return sorted(p for p in folder.glob("keel-logs-*.jsonl.gz") if ARCHIVE_RE.match(p.name)) if folder.is_dir() else []
+def archives(settings, folder: str = "") -> list[Path]:
+    """Monthly archives under ``folder`` (all by default; flat files from the older layout count
+    as everyone's), oldest first."""
+    root = archive_dir(settings)
+    if not root.is_dir():
+        return []
+    out = []
+    for path in root.rglob("*.jsonl.gz"):
+        if not MONTH_RE.match(path.name):
+            continue
+        rel_folder = _rel(path.parent, root) if path.parent != root else ""
+        if folder and rel_folder and not (rel_folder == folder or rel_folder.startswith(folder.rstrip("/") + "/")):
+            continue
+        out.append(path)
+    return sorted(out, key=lambda p: (MONTH_RE.match(p.name).groups(), str(p)))
 
 
-def _read_archive(path: Path):
-    with gzip.open(path, "rt", encoding="utf-8") as fh:
+def _month_bounds(path: Path) -> tuple[datetime, datetime]:
+    y, m = map(int, MONTH_RE.match(path.name).groups())
+    return datetime(y, m, 1, tzinfo=timezone.utc), datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc)
+
+
+def _day_of(path: Path) -> datetime:
+    y, m, d = map(int, DAY_RE.match(path.name).groups())
+    return datetime(y, m, d, tzinfo=timezone.utc)
+
+
+def _read_lines(path: Path):
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if line:
@@ -417,25 +556,106 @@ def _read_archive(path: Path):
 
 
 def search_archives(settings, filters: dict, limit: int = 200, newest_first: bool = True) -> list[dict]:
-    files = archives(settings)
+    """Archived lines matching the same filters as the database search."""
     since, until = filters.get("since"), filters.get("until")
     picked = []
-    for path in files:
-        y, m = map(int, ARCHIVE_RE.match(path.name).groups())
-        start = datetime(y, m, 1, tzinfo=timezone.utc)
-        end = datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc)
+    for path in archives(settings):
+        start, end = _month_bounds(path)
         if (since and end <= since) or (until and start >= until):
             continue
         picked.append(path)
+    picked.sort(key=lambda p: _month_bounds(p)[0], reverse=newest_first)
     out: list[dict] = []
-    for path in (reversed(picked) if newest_first else picked):
-        found = [r | {"archived": True} for r in _read_archive(path) if matches(r, **filters)]
-        out.extend(reversed(found) if newest_first else found)
+    seen: set = set()
+    for path in picked:
+        found = []
+        for r in _read_lines(path):
+            key = r.get("id") or (r.get("ts"), r.get("event"), r.get("message"))
+            if key in seen or not matches(r, **filters):
+                continue
+            seen.add(key)
+            found.append(r | {"archived": True})
+        found.sort(key=lambda r: r["ts"], reverse=newest_first)
+        out.extend(found)
         if len(out) >= limit and newest_first:
             break
     return out[:limit] if newest_first else out[-limit:]
 
 
+def folders_info(settings) -> list[dict]:
+    """Every folder in the tree with what it holds, how long it is kept and how much is on disk."""
+    base, arch = settings.logs_dir, archive_dir(settings)
+    found: dict[str, dict] = {}
+
+    def entry(folder: str) -> dict:
+        if folder not in found:
+            top = folder.split("/")[0]
+            found[folder] = {"folder": folder, "about": FOLDERS.get(top, "") if "/" not in folder else "",
+                             "retention_days": retention_for(settings, folder), "days": [], "bytes": 0,
+                             "archives": [], "archive_bytes": 0}
+        return found[folder]
+
+    for top in FOLDERS:  # always show the top-level folders
+        entry(top)
+    for path in day_files(settings):
+        e = entry(_rel(path.parent, base))
+        size = path.stat().st_size
+        e["days"].append({"name": path.name, "path": _rel(path, base), "bytes": size})
+        e["bytes"] += size
+    for path in archives(settings):
+        folder = _rel(path.parent, arch) if path.parent != arch else "(older layout)"
+        e = entry(folder)
+        size = path.stat().st_size
+        e["archives"].append({"name": path.name, "path": _rel(path, arch), "bytes": size})
+        e["archive_bytes"] += size
+    for parent in ("agents", "tools"):  # a parent row sums up its agents' or tools' folders
+        kids = [e for f, e in found.items() if f.startswith(parent + "/")]
+        found[parent]["children"] = len(kids)
+        found[parent]["bytes"] = sum(k["bytes"] for k in kids)
+        found[parent]["archive_bytes"] = sum(k["archive_bytes"] for k in kids)
+    order = list(FOLDERS)
+    out = []
+    for folder, e in found.items():
+        e["days"].sort(key=lambda d: d["name"], reverse=True)
+        e["archives"].sort(key=lambda d: d["name"], reverse=True)
+        e["newest"] = e["days"][0]["name"][:10] if e["days"] else ""
+        e["oldest"] = e["days"][-1]["name"][:10] if e["days"] else ""
+        e["searchable"] = folder != "(older layout)"
+        out.append(e)
+    top_rank = lambda f: (order.index(f.split("/")[0]) if f.split("/")[0] in order else 99, f)  # noqa: E731
+    return sorted(out, key=lambda e: top_rank(e["folder"]))
+
+
+def folder_zip(settings, folder: str, since: datetime | None = None, until: datetime | None = None,
+               include_archives: bool = True) -> tuple[bytes, str]:
+    """One folder's daily files (and archived months) for a period, zipped: to hand over or attach."""
+    folder = folder.strip("/")
+    folder_filters(folder)  # validates the name
+    base, arch = settings.logs_dir, archive_dir(settings)
+    buf = io.BytesIO()
+    count = 0
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in day_files(settings, folder):
+            day = _day_of(path)
+            if (since and day + timedelta(days=1) <= since) or (until and day >= until):
+                continue
+            zf.write(path, _rel(path, base))
+            count += 1
+        if include_archives:
+            for path in archives(settings, folder):
+                if path.parent == arch:
+                    continue  # older flat layout mixes every folder
+                start, end = _month_bounds(path)
+                if (since and end <= since) or (until and start >= until):
+                    continue
+                zf.write(path, "archive/" + _rel(path, arch))
+                count += 1
+        zf.writestr("README.txt", f"Keel logs: {folder}\n{count} files, one JSON log line per line "
+                                  f"(archive/*.gz are gzip-compressed months).\n")
+    return buf.getvalue(), f"keel-logs-{folder.replace('/', '-')}-{datetime.now():%Y%m%d}.zip"
+
+
+# ---------------------------------------------------------------------------- retention
 class _PruneLock:
     def __init__(self, path: Path):
         self.path, self.fd = path, None
@@ -457,52 +677,75 @@ class _PruneLock:
 
 
 def prune(settings, now: datetime | None = None, retention_days: int | None = None) -> dict:
-    """Move lines older than the retention period into monthly archives, then delete archives
-    older than the archive period. Safe to run any time; returns what it did."""
+    """Apply retention: move lines past their folder's retention from the database into that
+    folder's monthly archive, delete daily files past retention (their lines are archived), and
+    delete archives past ``KEEL_LOG_ARCHIVE_DAYS``. Safe to run any time; returns what it did.
+    ``retention_days`` overrides the default (not per-folder settings) for this run."""
+    if retention_days is not None:
+        from dataclasses import replace
+
+        settings = replace(settings, log_retention_days=retention_days, _store=settings.store(), _log=settings._log)
     now = now or datetime.now(timezone.utc)
-    days = settings.log_retention_days if retention_days is None else retention_days
-    result = {"archived": 0, "files": [], "deleted_archives": [], "retention_days": days,
+    result = {"archived": 0, "files": [], "deleted_day_files": 0, "deleted_archives": [],
+              "retention_days": settings.log_retention_days, "folder_retention": _folder_retention_map(settings),
               "archive_days": settings.log_archive_days, "skipped": ""}
     with _PruneLock(settings.logs_dir / ".prune.lock") as locked:
         if not locked:
             result["skipped"] = "another process is pruning right now"
             return result
-        store = settings.store()
-        if days and days > 0:
-            cutoff = now - timedelta(days=days)
-            folder = archive_dir(settings)
-            folder.mkdir(parents=True, exist_ok=True)
-            files: set[str] = set()
+        store, arch = settings.store(), archive_dir(settings)
+        positive = [d for d in [settings.log_retention_days, *_folder_retention_map(settings).values()] if d and d > 0]
+        if positive:
+            cutoff = now - timedelta(days=min(positive))
+            written: set[str] = set()
             for batch in store.iter_logs_before(cutoff):
-                by_month: dict[str, list[dict]] = {}
+                by_file: dict[Path, list[dict]] = {}
                 for r in batch:
-                    by_month.setdefault(r["ts"][:7], []).append(r)
-                for month, rows in by_month.items():
-                    name = f"keel-logs-{month}.jsonl.gz"
-                    # "ab" adds a gzip member; readers see one continuous file.
-                    with gzip.open(folder / name, "at", encoding="utf-8") as fh:
+                    days = _row_retention(settings, r)
+                    if days and datetime.fromisoformat(r["ts"]) < now - timedelta(days=days):
+                        by_file.setdefault(arch / folder_for(r) / f"{r['ts'][:7]}.jsonl.gz", []).append(r)
+                ids = []
+                for path, rows in by_file.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with gzip.open(path, "at", encoding="utf-8") as fh:  # appends a gzip member
                         for r in rows:
                             fh.write(json.dumps(r, default=str, ensure_ascii=False) + "\n")
-                    files.add(name)
-                # Only delete what is safely in the archive.
-                result["archived"] += store.delete_logs_through(cutoff, batch[-1]["id"])
-            result["files"] = sorted(files)
+                    written.add(_rel(path, arch))
+                    ids.extend(r["id"] for r in rows)
+                result["archived"] += store.delete_logs(ids)  # only once safely archived
+            result["files"] = sorted(written)
+        # Daily files: their lines are in the archives now (they were in the database too).
+        for path in day_files(settings):
+            folder = _rel(path.parent, settings.logs_dir)
+            days = retention_for(settings, folder)
+            if days and days > 0 and _day_of(path) + timedelta(days=1) <= now - timedelta(days=days):
+                path.unlink(missing_ok=True)
+                result["deleted_day_files"] += 1
         keep = settings.log_archive_days
         if keep and keep > 0:
-            limit = now - timedelta(days=keep)
             for path in archives(settings):
-                y, m = map(int, ARCHIVE_RE.match(path.name).groups())
-                month_end = datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc)
-                if month_end < limit:
+                if _month_bounds(path)[1] < now - timedelta(days=keep):
                     path.unlink(missing_ok=True)
-                    result["deleted_archives"].append(path.name)
+                    result["deleted_archives"].append(_rel(path, arch))
+        _remove_empty_dirs(settings.logs_dir)
         (settings.logs_dir / ".last-prune").write_text(now.isoformat(timespec="seconds"), encoding="utf-8")
-    if result["archived"] or result["deleted_archives"]:
+    if result["archived"] or result["deleted_archives"] or result["deleted_day_files"]:
         get_log(settings).info("system", "logs_pruned",
-                               f"Archived {result['archived']} log lines older than {days} days"
+                               f"Archived {result['archived']} log lines past retention"
+                               + (f"; removed {result['deleted_day_files']} daily files" if result["deleted_day_files"] else "")
                                + (f"; deleted {len(result['deleted_archives'])} old archives" if result["deleted_archives"] else ""),
                                data=result)
     return result
+
+
+def _remove_empty_dirs(base: Path) -> None:
+    for path in sorted((p for p in base.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        if path.parent == base and path.name in ("archive", "backups"):
+            continue
+        try:
+            path.rmdir()  # only succeeds when empty
+        except OSError:
+            pass
 
 
 def last_prune(settings) -> str:
@@ -537,14 +780,30 @@ def start_maintenance(settings, interval_seconds: int = 3600) -> threading.Threa
 
 
 # ---------------------------------------------------------------------------- backups
+def _tree_files(settings) -> list[Path]:
+    """Everything in the logs folder worth backing up: daily files, archives, older log files."""
+    base, backups = settings.logs_dir, backup_dir(settings)
+    if not base.is_dir():
+        return []
+    out = []
+    for path in base.rglob("*"):
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        if backups in path.parents or path.relative_to(base).parts[0] == "backups":
+            continue
+        out.append(path)
+    return sorted(out)
+
+
 def backup(settings, dest: Path | None = None) -> dict:
-    """One zip of every log line: the database's lines, the monthly archives and the log files."""
+    """One zip of every log line: the database's lines and the whole folder tree (with archives)."""
     folder = Path(dest) if dest else backup_dir(settings)
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     path = folder / f"keel-logs-{stamp}.zip"
     store = settings.store()
     count = 0
+    files = _tree_files(settings)
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         with zf.open("database-logs.jsonl", "w") as fh:
             offset = 0
@@ -555,15 +814,14 @@ def backup(settings, dest: Path | None = None) -> dict:
                 fh.write("".join(json.dumps(r, default=str, ensure_ascii=False) + "\n" for r in rows).encode("utf-8"))
                 count += len(rows)
                 offset += len(rows)
-        for a in archives(settings):
-            zf.write(a, f"archive/{a.name}")
-        for f in log_files(settings):
-            zf.write(f, f"files/{f.name}")
+        for f in files:
+            zf.write(f, "logs/" + _rel(f, settings.logs_dir))
         zf.writestr("manifest.json", json.dumps({
             "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "database_lines": count, "archives": [a.name for a in archives(settings)],
-            "files": [f.name for f in log_files(settings)], "database": store.backend,
-            "how_to_read": "database-logs.jsonl and archive/*.jsonl.gz hold one JSON log line per line.",
+            "database_lines": count, "files": len(files), "database": store.backend,
+            "folders": sorted({_rel(f.parent, settings.logs_dir) for f in files}),
+            "how_to_read": "database-logs.jsonl and logs/**/*.jsonl hold one JSON log line per line; "
+                           "logs/archive/**/*.jsonl.gz are gzip-compressed months.",
         }, indent=2))
     removed = []
     keep = max(1, int(settings.log_backups_keep or 10))
@@ -571,14 +829,10 @@ def backup(settings, dest: Path | None = None) -> dict:
         old.unlink(missing_ok=True)
         removed.append(old.name)
     info = {"path": str(path), "name": path.name, "bytes": path.stat().st_size, "database_lines": count,
-            "removed_old_backups": removed}
-    get_log(settings).info("system", "logs_backed_up", f"Log backup {path.name} ({count} database lines)", data=info)
+            "files": len(files), "removed_old_backups": removed}
+    get_log(settings).info("system", "logs_backed_up", f"Log backup {path.name} ({count} database lines, {len(files)} files)",
+                           data=info)
     return info
-
-
-def log_files(settings) -> list[Path]:
-    folder = settings.logs_dir
-    return sorted(p for p in folder.glob("keel-*.log*") if FILE_RE.match(p.name)) if folder.is_dir() else []
 
 
 def _file_info(p: Path) -> dict:
@@ -593,28 +847,33 @@ def maintenance_info(settings) -> dict:
     return {
         "level": settings.log_level,
         "retention_days": settings.log_retention_days,
+        "folder_retention": _folder_retention_map(settings),
         "archive_days": settings.log_archive_days,
         "backups_keep": settings.log_backups_keep,
         "logs_dir": str(settings.logs_dir),
         "backup_dir": str(backups),
         "last_prune": last_prune(settings),
-        "archives": [_file_info(p) for p in reversed(archives(settings))],
+        "archives": [{**_file_info(p), "name": _rel(p, archive_dir(settings))} for p in reversed(archives(settings))],
         "backups": [_file_info(p) for p in sorted(backups.glob("keel-logs-*.zip"), reverse=True)
                     if BACKUP_RE.match(p.name)] if backups.is_dir() else [],
-        "files": [_file_info(p) for p in log_files(settings)],
     }
 
 
-def download_path(settings, kind: str, name: str) -> Path:
-    """The file behind a download link, checked against the name patterns (no path tricks)."""
-    if kind == "archive" and ARCHIVE_RE.match(name):
-        path = archive_dir(settings) / name
-    elif kind == "backup" and BACKUP_RE.match(name):
-        path = backup_dir(settings) / name
-    elif kind == "file" and FILE_RE.match(name):
-        path = settings.logs_dir / name
+def download_path(settings, kind: str, rel: str) -> Path:
+    """The file behind a download link: a daily file, an archive or a backup (names checked,
+    no way out of the logs folder)."""
+    parts = [p for p in str(rel).split("/") if p]
+    if not parts or any(not SEGMENT_RE.match(p) for p in parts):
+        raise ValueError("Unknown log file")
+    if kind == "backup" and len(parts) == 1 and BACKUP_RE.match(parts[0]):
+        base = backup_dir(settings)
+    elif kind == "archive" and MONTH_RE.match(parts[-1]):
+        base = archive_dir(settings)
+    elif kind == "file" and DAY_RE.match(parts[-1]) and parts[0] not in ("archive", "backups"):
+        base = settings.logs_dir
     else:
         raise ValueError("Unknown log file")
-    if not path.is_file():
-        raise ValueError(f"No such file: {name}")
+    path = (base / Path(*parts)).resolve()
+    if base.resolve() not in path.parents or not path.is_file():
+        raise ValueError(f"No such file: {rel}")
     return path

@@ -71,7 +71,7 @@ flowchart TB
 | **Agents** | Each agent is plain markdown (a Claude skill): a role, plus one file per stage. Edit it in the dashboard or any editor; there's no code to change. |
 | **Tools** | What agents can *do*: read web pages, search everything Keel knows, query your spreadsheets, post to Slack, call your CRM or any API. One standard format (`TOOL.md` plus a little code, or just an API description), with declared inputs, secrets and effects; anything that sends something outside asks you first. The **Tool Builder** agent writes new ones with you. See [docs/tools.md](docs/tools.md). |
 | **Packs** | Your own or an agency's private agents *and* tools live in their own git repos and plug in without being copied into this open-source repo. The **Agent Builder** agent writes new agents with you. |
-| **System log** | One searchable, time-stamped record of everything: every agent run and stage, the orchestrator, hand-offs, memory, tool calls, packs, calls from your AI apps, dashboard changes, and every failure with its traceback. Search and follow it live on the dashboard's **Logs** page, with `keel logs`, or by asking Claude; export CSV for reports. Old lines move into monthly archives automatically and can be backed up. See [docs/logging.md](docs/logging.md). |
+| **System log** | One searchable, time-stamped record of everything: every agent run and stage, the orchestrator, hand-offs, memory, tool calls, packs, calls from your AI apps, dashboard changes, and every failure with its traceback. Also written as a folder tree, one folder per agent and tool (plus orchestrator, hand-offs, memory, packs, system and errors). Search and follow it live on the dashboard's **Logs** page, with `keel logs`, or by asking Claude (the **Keel Logs** skill); export CSV for reports. Old lines move into monthly archives automatically, with retention per folder, and can be backed up. See [docs/logging.md](docs/logging.md). |
 | **Runs** | Work moves one stage at a time and waits for your OK at each checkpoint. Every version is saved. |
 | **Board and hand-offs** | Agents suggest work for each other (the clarity interview leads to an offer, which leads to a blog post). The **Orchestrator** and the board keep track. |
 | **Memory** | One standard store that every agent, including ones other people write, uses to remember what it learned. |
@@ -80,7 +80,7 @@ flowchart TB
 | **Where it runs** | Your laptop (Mac app, Claude Desktop extension, or `make`), or your own server on AWS, Google Cloud or DigitalOcean with one command ([deploy/README.md](deploy/README.md)). |
 
 It ships with eight agents (Clarity, Offer, Daily Check-in, Blogging, Event, Agent Builder,
-Tool Builder and the Orchestrator) and four tools (fetch-page, search-workspace, csv-query,
+Tool Builder and the Orchestrator), the Keel Logs skill for investigating what happened, and four tools (fetch-page, search-workspace, csv-query,
 slack-notify). Adding agents is just markdown; adding tools is a `TOOL.md` and, if needed, a few
 lines of code.
 
@@ -193,19 +193,38 @@ Claude or another AI app, every change made in the dashboard, and any error, wit
 traceback. Each line is time-stamped (UTC) and tagged with its part (agent, orchestrator, tool,
 mcp, web, ...), agent, run and tool, so you can narrow down fast.
 
+Every line is also written to a daily file in a **folder for what it's about**, so the logs can be
+browsed and handed over without the dashboard:
+
+```
+logs/
+  agents/blog-agent/2026-12-20.jsonl    agents/event-agent/…   orchestrator/
+  tools/csv-query/…   tools/slack-notify/…   handoffs/   memory/   packs/
+  system/        ← servers, calls from AI apps, dashboard changes, crashes
+  errors/        ← every warning and error from anywhere
+  archive/agents/blog-agent/2026-09.jsonl.gz   ← older months, same layout
+```
+
 - **Dashboard → Logs**: search (words, `"a phrase"`, `-exclude`), filter by level, part, agent,
   tool, run and time range, click a line for its details and traceback or "everything 2 minutes
   either side", follow new lines live, and export CSV or JSON lines for a report. The top shows
   errors and warnings per day and the most frequent problems. Runs and tools link to their logs.
-- **Claude**: *"Check Keel's logs: did anything fail today?"* (`search_logs`, `get_log_stats`).
-  An unexpected error in an MCP call tells Claude the log line to look at.
+- **Log folders** (on the Logs page): every folder with its size, days and how long it is kept;
+  download a day, a month, or a whole folder for a period as a zip.
+- **Claude**: *"Did anything fail in Keel today, and why?"*, *"What did the blog agent do this
+  week?"*. The **Keel Logs** skill (`skills/keel-logs/`) teaches Claude to investigate: find the
+  failing line and its traceback, what led up to it, and what to do about it, and to build
+  reports (`search_logs`, `get_log_stats`, or `keel logs` in Claude Code). An unexpected error in
+  an MCP call tells Claude the log line to look at.
 - **Terminal**: `keel logs tail -f`, `keel logs search slack --level error --since 7d`,
-  `keel logs stats`, `keel logs export --since 30d --out report.csv`.
+  `keel logs folders`, `keel logs zip agents/blog-agent --since 30d`, `keel logs stats`,
+  `keel logs export --folder errors --since 30d --out report.csv`.
 
-**Retention and backups.** Lines stay in the database for 90 days (`KEEL_LOG_RETENTION_DAYS`),
-then move, once a day and automatically, into compressed monthly archives (still searchable)
-that are kept for a year (`KEEL_LOG_ARCHIVE_DAYS`; 0 keeps forever). `keel logs backup` (or the
-dashboard button, or the cloud server's daily backup) zips every line, archive and log file;
+**Retention and backups.** Lines stay in the database and their daily files for 90 days
+(`KEEL_LOG_RETENTION_DAYS`), or per folder (`KEEL_LOG_FOLDER_RETENTION=tools=30,errors=365`),
+then move, once a day and automatically, into their folder's compressed monthly archive (still
+searchable), kept for a year (`KEEL_LOG_ARCHIVE_DAYS`; 0 keeps forever). `keel logs backup` (or
+the dashboard button, or the cloud server's daily backup) zips every line and the whole folder tree;
 point `KEEL_LOG_BACKUP_DIR` at a synced or mounted folder to keep copies off the machine. Secrets
 are never written to the log. Full details: [docs/logging.md](docs/logging.md).
 
@@ -399,6 +418,7 @@ Data isn't copied between them. The skills themselves stay as markdown files in 
 | `KEEL_RUNS_DIR` | `./runs` | where `export` writes markdown copies |
 | `KEEL_LOG_LEVEL` | `info` | lowest level kept: `debug`, `info`, `warning`, `error` |
 | `KEEL_LOG_RETENTION_DAYS` | `90` | days in the database before moving to archives (0 = forever) |
+| `KEEL_LOG_FOLDER_RETENTION` | — | per-folder days, e.g. `tools=30,errors=365,agents/blog-agent=180` |
 | `KEEL_LOG_ARCHIVE_DAYS` | `365` | days monthly archives are kept (0 = forever) |
 | `KEEL_LOG_BACKUPS` / `KEEL_LOG_BACKUP_DIR` | `10` / `logs/backups` | how many log backups to keep, and where |
 | `LUMA_API_KEY` | — | for the (stub) Luma publisher |
@@ -409,6 +429,7 @@ Data isn't copied between them. The skills themselves stay as markdown files in 
 skills/                       ← Claude skills: the brains of every agent
 tools/                        ← built-in tools (TOOL.md + code); docs/tools.md
   business-orchestrator/      top-level router
+  keel-logs/                  investigates the system log (a skill Claude uses for "what happened?")
   blog-agent/  SKILL.md + stages/01-clarity.md … 08-promote.md
   event-agent/ SKILL.md + stages/01-concept.md … 07-publish.md
 .claude/skills → ../skills    so Claude Code picks the skills up in this repo
@@ -465,7 +486,7 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [x] Your own cloud server (AWS, Google Cloud, DigitalOcean) with HTTPS, password and MCP token
 - [ ] Per-user sign-in (OAuth) on hosted servers, for teams
 - [x] Tools layer: a standard TOOL.md format (command or http), secrets, effects and confirmations, Tool Builder agent, tools in packs
-- [x] System log: every agent, tool, MCP call and error in one searchable log, live tail, export, retention with monthly archives, backups
+- [x] System log: every agent, tool, MCP call and error in one searchable log, a folder per agent and tool, live tail, export, per-folder retention with monthly archives, backups, and the Keel Logs skill
 - [ ] Send log alerts (e.g. errors to Slack or email) and ship logs to an external service (OpenTelemetry)
 - [ ] Tools that wrap other MCP servers, and OAuth sign-in for services that need it
 - [ ] Pack version requirements and a shared index of community packs

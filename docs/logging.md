@@ -75,108 +75,119 @@ Time options take `30m`, `24h`, `7d`, `2w`, `all`, or a date/time (`2026-12-01`,
 
 ## Where lines are kept
 
-There is **one log**, stored in two places: a database table that everything searches, and
-plain files on disk as a safety copy.
+Every line is written in two places: a **database table** that everything searches, and a
+**folder tree** of plain daily files, one folder per agent and per part of Keel, that you can
+browse, zip and hand over without any database.
 
-### The database: the log you search
+### The database: the search index
 
-Every line goes into the `logs` table, in the same database as runs and memory (SQLite or
-Postgres). Lines are not split up by agent on disk; instead each line is *tagged* with its
-`component`, `agent`, `run_id` and `tool`, and those tags are indexed. "Only the blog agent",
-"only run 42", "only csv-query errors" or "only the orchestrator" is a filter (Logs page,
-`keel logs search --agent blog-agent`, `search_logs(agent=...)`), not a folder.
+The `logs` table sits in the same database as runs and memory (SQLite or Postgres). Each line is
+tagged with its `component`, `agent`, `run_id` and `tool`, and those tags are indexed, so search
+by agent, run, tool or folder is fast. The Logs page, `keel logs` and `search_logs` all read it.
 
-### The folder: safety copies, archives and backups
+### The folder tree
 
 ```
 <home>/logs/
-├── keel-mcp.log          ← lines written by the MCP server (Claude and other AI apps)
-├── keel-mcp.log.1 … .5   ← older copies: each file rotates at 5 MB, 5 kept
-├── keel-ui.log           ← lines written by the dashboard
-├── keel-cli.log          ← lines written by `keel ...` commands
-├── keel-app.log          ← lines written by the Mac app
-├── archive/
-│   ├── keel-logs-2026-10.jsonl.gz   ← every line older than the retention period,
-│   └── keel-logs-2026-11.jsonl.gz      one compressed file per month (all agents together)
+├── agents/
+│   ├── blog-agent/
+│   │   ├── 2026-12-19.jsonl     ← one file per day (UTC), one JSON line per log line
+│   │   └── 2026-12-20.jsonl
+│   ├── event-agent/
+│   └── _other/                  ← agent lines without an agent name (rare)
+├── orchestrator/                ← the business orchestrator
+├── tools/
+│   ├── csv-query/
+│   ├── fetch-page/
+│   ├── slack-notify/
+│   └── _other/                  ← tool lines not about one tool (secret_set, ...)
+├── handoffs/                    ← work agents proposed for each other
+├── memory/                      ← what agents remembered and forgot
+├── packs/                       ← packs added, updated, synced, removed
+├── system/                      ← servers, calls from AI apps, dashboard changes, CLI, crashes
+├── errors/                      ← every warning and error from anywhere (a copy)
+├── archive/                     ← same layout, one compressed file per month
+│   ├── agents/blog-agent/2026-09.jsonl.gz
+│   └── tools/csv-query/2026-11.jsonl.gz
 ├── backups/
-│   └── keel-logs-20261220-175151.zip   ← one zip of everything (see below)
-├── .last-prune           ← when old lines were last archived
-└── .prune.lock           ← only while archiving is running
+│   └── keel-logs-20261220-175151.zip
+├── .last-prune                  ← when retention was last applied
+└── .prune.lock                  ← only while retention is being applied
 ```
 
-- **`keel-<process>.log`**: one file per Keel *program*, not per agent: a line from the blog
-  agent lands in `keel-mcp.log` if Claude asked for it and in `keel-ui.log` if you clicked in
-  the dashboard. Each line is one JSON object with the same fields as the database. These files
-  are the fallback: if the database cannot be written (locked, down, disk full), the line is
-  still here with the database error, and errors also go to stderr. They are also what a log
-  shipper would tail. Downloadable from Logs → Retention, archives and backups.
-- **`archive/`**: when lines pass the retention period (90 days by default) they leave the
-  database and are appended to the archive for their month. All agents and parts share one file
-  per month; the tags inside each line keep them apart, and archive search (*include archives*,
-  `--archived`) filters on them like the database does.
-- **`backups/`**: one zip per backup (or in `KEEL_LOG_BACKUP_DIR`):
+Which folder a line goes to:
 
-  ```
-  keel-logs-20261220-175151.zip
-  ├── database-logs.jsonl      ← every line still in the database
-  ├── archive/keel-logs-YYYY-MM.jsonl.gz
-  ├── files/keel-mcp.log …     ← the per-program files
-  └── manifest.json            ← when, how many lines, which files
-  ```
+| Line | Folder |
+|---|---|
+| component `agent` or `llm` | `agents/<agent>/` |
+| the `business-orchestrator` agent | `orchestrator/` |
+| component `tool` | `tools/<tool>/` (`tools/_other/` without a tool name) |
+| `handoff`, `memory`, `pack` | `handoffs/`, `memory/`, `packs/` |
+| `mcp`, `web`, `cli`, `system` | `system/` |
+| level warning, error or critical | its own folder **and** `errors/` |
+
+So the blog agent's whole history is `agents/blog-agent/`, everything that went wrong yesterday is
+`errors/2026-12-19.jsonl`, and every call Claude made is in `system/`. A folder appears the first
+time something is logged for it, so new agents and tools (including ones from packs) get their
+folder automatically.
+
+The files are written with one append per line, so several Keel programs (dashboard, MCP
+server, CLI) can write the same day's file safely. They also catch lines the database could not
+take (locked, down, disk full): those carry a `db_error` field and exist only in the files.
+Each line is the same JSON as in the database (`id`, `ts`, `level`, `component`, `event`,
+`message`, `agent`, `run_id`, `tool`, `caller`, `process`, `duration_ms`, `data`, `trace`).
+
+**Browsing it**: the Logs page's **Log folders** panel lists every folder with what it holds,
+how many daily files and archived months it has, its size and how long it is kept. Click a folder
+to download a single day or month; **zip** downloads the folder for the chosen period;
+**search** shows its lines (the *All folders* filter does the same). From a terminal:
+`keel logs folders`, `keel logs zip agents/blog-agent --since 30d`, `keel logs search --folder
+tools/csv-query`. Claude: `search_logs(folder="agents/blog-agent")`.
 
 `<home>` is the repo checkout for developers, the per-user app folder in the Mac app and the
 Claude Desktop extension, and `/var/lib/keel` on a cloud server. `KEEL_LOGS_DIR` moves the whole
-`logs/` folder. On a cloud server the daily `keel-backup` also copies the log zip into
-`/var/lib/keel/backups`.
-
-### Planned: a folder per agent and part
-
-Not built yet. As the number of agents grows, the files will also be written as a browsable tree
-(the database stays the search index, so search does not change):
-
-```
-<home>/logs/
-├── agents/blog-agent/2026-12-20.jsonl
-├── agents/event-agent/2026-12-20.jsonl
-├── orchestrator/2026-12-20.jsonl
-├── tools/csv-query/2026-12-20.jsonl
-├── handoffs/   memory/   packs/
-├── system/2026-12-20.jsonl      ← servers, dashboard, AI-app calls, crashes
-├── errors/2026-12-20.jsonl      ← every warning and error from anywhere
-└── archive/agents/blog-agent/2026-09.jsonl.gz   ← same layout, compressed by month
-```
-
-One file per day per folder (no renaming while several programs write), archives that follow
-the same layout, retention that can differ per folder (e.g. tool calls 30 days, agents and
-errors a year), and a Files view on the Logs page to browse and download any agent's logs for a
-period.
+`logs/` folder. (Before the folder tree, files were `keel-<process>.log` and archives
+`archive/keel-logs-YYYY-MM.jsonl.gz`; any left over are still searched and backed up.)
 
 ## Retention, archives and backups
 
 | Setting | Default | |
 |---|---|---|
 | `KEEL_LOG_LEVEL` | `info` | lowest level recorded; `debug` adds read-only calls (useful while debugging) |
-| `KEEL_LOG_RETENTION_DAYS` | `90` | lines older than this leave the database for the archives; `0` keeps them forever |
+| `KEEL_LOG_RETENTION_DAYS` | `90` | days a line stays in the database and its folder's daily files; `0` = forever |
+| `KEEL_LOG_FOLDER_RETENTION` | — | per-folder days, e.g. `tools=30,errors=365,agents/blog-agent=180` |
 | `KEEL_LOG_ARCHIVE_DAYS` | `365` | monthly archives older than this are deleted; `0` keeps them forever |
 | `KEEL_LOG_BACKUPS` | `10` | how many backup zips to keep |
 | `KEEL_LOG_BACKUP_DIR` | `<home>/logs/backups` | put backups somewhere else: a synced folder, a mounted drive |
 
-**Pruning** moves lines past the retention period into the monthly archive files (appending, so
-it is safe to run any time), deletes them from the database only once they are written, and
-deletes archives past the archive period. The dashboard and MCP servers do it by themselves about
-once a day; `keel logs prune` or **Archive old lines now** does it immediately. A lock file stops
-two processes pruning at once. Archives stay searchable (*include archives*, `--archived`,
-`include_archived=true`).
+**Per-folder retention**: the most specific setting wins (`agents/blog-agent=180` over
+`agents=60` over `KEEL_LOG_RETENTION_DAYS`). Warnings and errors are kept at least as long as
+`errors/`, wherever they live: with `tools=30,errors=365` an ordinary tool run leaves after 30
+days but a tool failure stays a year. The Kept column of the folders panel and `keel logs
+folders` show the result.
 
-**Backups** are one zip with `database-logs.jsonl` (every line still in the database),
-`archive/` (every monthly archive), `files/` (the log files) and a `manifest.json`. Make one with
+**Applying retention** (about once a day by itself in the dashboard and MCP servers; now with
+`keel logs prune` or **Archive old lines now**):
+
+1. lines past their retention are appended to their folder's monthly archive,
+   `archive/<folder>/YYYY-MM.jsonl.gz`, and only then deleted from the database;
+2. daily files past their folder's retention are deleted (their lines are in the archives);
+3. archives older than `KEEL_LOG_ARCHIVE_DAYS` are deleted, and empty folders removed.
+
+A lock file stops two programs doing this at once, and running it again is harmless. Archives
+stay searchable (*include archives*, `--archived`, `include_archived=true`) with the same filters,
+folder included. Archives hold each line once, in its own folder; `errors/` has no archive (its
+lines are in their own folders' archives, and *level: warnings and errors* finds them).
+
+**Backups** are one zip with `database-logs.jsonl` (every line still in the database), the whole
+folder tree under `logs/` (daily files and archives) and a `manifest.json`. Make one with
 `keel logs backup [--to FOLDER]`, the **Back up logs now** button, or `make logs-backup`. On a
-cloud server the daily `keel-backup` prunes and backs up the logs along with the database. Every
-file is plain JSON lines (gzip for archives), readable with any tool, e.g.
-`zcat logs/archive/keel-logs-2026-11.jsonl.gz | jq 'select(.level=="error")'`.
+cloud server the daily `keel-backup` applies retention and backs up the logs along with the
+database. Every file is plain JSON lines (gzip for archives), readable with any tool, e.g.
+`zcat logs/archive/agents/blog-agent/2026-11.jsonl.gz | jq 'select(.level=="error")'`.
 
-Size: a busy day of agent work is a few thousand lines, well under a megabyte. 90 days in
-SQLite is typically tens of megabytes.
+Size: a busy day of agent work is a few thousand lines, well under a megabyte. 90 days in SQLite
+plus the daily files is typically tens of megabytes.
 
 ## Secrets
 
@@ -186,6 +197,19 @@ before it is stored: values of keys named like `secret`, `token`, `password`, `a
 `authorization`, `cookie` or `credential`; every value in `secrets.env`; and common token formats
 (`Bearer ...`, `sk-ant-...`, GitHub and Slack tokens, AWS access keys, Slack webhook URLs,
 passwords in URLs, the MCP secret URL). They appear as `[redacted]`.
+
+## Asking Claude: the Keel Logs skill
+
+`skills/keel-logs/` is a Claude skill that knows how to work with the log: which folder and
+event to look in, how to go from "something broke" to the failing line, its traceback and what
+led up to it, how to answer (what happened, when, why, what to do, with log ids), how to build
+reports and exports, and how retention, archives and backups work. Claude uses it automatically
+for questions like *"Did anything fail today?"*, *"Why did run 42 stop?"*, *"What did the blog
+agent do this week?"* or *"Keep tool logs for 30 days"*. It works through the MCP actions
+(`search_logs`, `get_log_stats`) in Claude Desktop and other AI apps, and through `keel logs` and
+the files in Claude Code. Its field and event reference is
+`skills/keel-logs/reference/log-reference.md`. It reads freely but asks before pruning, backing
+up somewhere new or changing retention, and never handles secret values.
 
 ## Logging from code
 
@@ -211,6 +235,5 @@ Python `logging` warnings and errors. Tests run with logs in a temp folder (`tes
 
 - Alerts (e.g. errors to Slack or email). Until then: `keel logs search --level error --since 1h`
   from cron, or ask Claude for a daily check.
-- A folder per agent and part (see "Planned" above).
 - Shipping lines to an external log service (OpenTelemetry, Datadog, Loki). The JSON-lines files
   in `<home>/logs/` can be tailed by any log shipper today.

@@ -47,6 +47,7 @@ class Settings:
       KEEL_LOGS_DIR    log files, monthly archives and backups (default: <home>/logs; see logs.py)
       KEEL_LOG_LEVEL   lowest level recorded: debug | info | warning | error (default: info)
       KEEL_LOG_RETENTION_DAYS  days of logs kept in the database before archiving (default 90; 0 = forever)
+      KEEL_LOG_FOLDER_RETENTION per-folder retention, e.g. "tools=30,errors=365,agents/blog-agent=180"
       KEEL_LOG_ARCHIVE_DAYS    days archives are kept (default 365; 0 = forever)
       KEEL_LOG_BACKUPS         how many log backups to keep (default 10)
       KEEL_LOG_BACKUP_DIR      where log backups go (default: <logs>/backups), e.g. a synced folder
@@ -65,6 +66,7 @@ class Settings:
     logs_dir: Path = field(default_factory=lambda: _env_path("KEEL_LOGS_DIR", paths.home() / "logs"))
     log_level: str = field(default_factory=lambda: os.environ.get("KEEL_LOG_LEVEL", "info").lower())
     log_retention_days: int = field(default_factory=lambda: _env_int("KEEL_LOG_RETENTION_DAYS", 90))
+    log_folder_retention: str = field(default_factory=lambda: os.environ.get("KEEL_LOG_FOLDER_RETENTION", ""))
     log_archive_days: int = field(default_factory=lambda: _env_int("KEEL_LOG_ARCHIVE_DAYS", 365))
     log_backups_keep: int = field(default_factory=lambda: _env_int("KEEL_LOG_BACKUPS", 10))
     log_backup_dir: Path | None = field(

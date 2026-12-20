@@ -451,7 +451,14 @@ class Store:
     def _log_filters(q, *, query: str = "", min_severity: int | None = None, levels: list[str] | None = None,
                      component: str | None = None, agent: str | None = None, tool: str | None = None,
                      run_id: int | None = None, event: str | None = None, caller: str | None = None,
-                     since: datetime | None = None, until: datetime | None = None):
+                     since: datetime | None = None, until: datetime | None = None, components: list[str] | None = None,
+                     no_agent: bool = False, no_tool: bool = False):
+        if components:
+            q = q.where(logs.c.component.in_(components))
+        if no_agent:
+            q = q.where(logs.c.agent.is_(None))
+        if no_tool:
+            q = q.where(logs.c.tool.is_(None))
         if min_severity:
             q = q.where(logs.c.severity >= min_severity)
         if levels:
@@ -544,9 +551,12 @@ class Store:
             yield rows
             last = rows[-1]["id"]
 
-    def delete_logs_through(self, cutoff: datetime, max_id: int) -> int:
+    def delete_logs(self, ids: list[int]) -> int:
+        deleted = 0
         with self.engine.begin() as conn:
-            return conn.execute(delete(logs).where(logs.c.ts < cutoff, logs.c.id <= max_id)).rowcount or 0
+            for i in range(0, len(ids), 500):
+                deleted += conn.execute(delete(logs).where(logs.c.id.in_(ids[i:i + 500]))).rowcount or 0
+        return deleted
 
     @staticmethod
     def _log_dict(row) -> dict:

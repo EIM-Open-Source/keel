@@ -712,12 +712,13 @@ class AgentService:
     # ------------------------------------------------------------------ system log
     def search_logs(self, query: str = "", level: str = "", component: str = "", agent: str = "", tool: str = "",
                     run_id: int | None = None, since: str = "", until: str = "", limit: int = 50,
-                    include_archived: bool = False) -> dict:
+                    include_archived: bool = False, folder: str = "") -> dict:
         from . import logs
 
         try:
             filters = logs.build_filters(q=query, level=level or None, component=component or None, agent=agent or None,
-                                         tool=tool or None, run_id=run_id, since=since or None, until=until or None)
+                                         tool=tool or None, run_id=run_id, since=since or None, until=until or None,
+                                         folder=folder or None)
         except ValueError as exc:
             raise ServiceError(str(exc)) from exc
         limit = max(1, min(int(limit or 50), 500))
@@ -735,8 +736,11 @@ class AgentService:
         except ValueError as exc:
             raise ServiceError(str(exc)) from exc
         info = logs.maintenance_info(self.settings)
+        folders = [{"folder": f["folder"], "days_on_disk": len(f["days"]), "archived_months": len(f["archives"]),
+                    "retention_days": f["retention_days"]} for f in logs.folders_info(self.settings)]
         return {**stats, "since": since or "7d", "retention_days": info["retention_days"],
-                "archive_days": info["archive_days"], "archives": [a["name"] for a in info["archives"]]}
+                "folder_retention": info["folder_retention"], "archive_days": info["archive_days"],
+                "folders": folders, "logs_dir": info["logs_dir"]}
 
     def export_run(self, run_id: int, out_dir: Path | None = None) -> dict:
         folder = self._workspace(run_id).export(out_dir or self.settings.runs_dir)

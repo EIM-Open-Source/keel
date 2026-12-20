@@ -78,7 +78,8 @@ def test_secrets_never_reach_the_log(settings, tmp_path, monkeypatch):
         data={"api_key": "k-123456", "password": "pw", "headers": {"Authorization": "Bearer zzzzzzzzzz"},
               "max_tokens": 100, "note": "uses ghp_abcdefghijklmnopqrstuvwxyz0123"})
     row = settings.store().get_log(log_id)
-    text = json.dumps(row) + (settings.logs_dir / "keel-cli.log").read_text()
+    text = json.dumps(row) + "".join(p.read_text() for p in settings.logs_dir.rglob("*.jsonl"))
+    assert "call_failed" in (settings.logs_dir / "errors" / f"{row['ts'][:10]}.jsonl").read_text()
     for secret in ("abcdefghijklmnop", "supersecretvalue123", "hunter22", "sk-ant-api03", "hooks.slack.com/services/T0",
                    "k-123456", '"pw"', "zzzzzzzzzz", "ghp_abc"):
         assert secret not in text, secret
@@ -91,7 +92,7 @@ def test_logging_never_raises_and_falls_back_to_the_file(tmp_path):
     s = Settings(database_url=f"sqlite:///{tmp_path / 'missing' / 'dir' / 'x.db'}", logs_dir=tmp_path / "logs")
     s.store = lambda: (_ for _ in ()).throw(RuntimeError("database is down"))  # type: ignore[method-assign]
     assert s.log.error("system", "boom", "still recorded") is None
-    line = json.loads((tmp_path / "logs" / "keel-cli.log").read_text().splitlines()[-1])
+    line = json.loads(next((tmp_path / "logs" / "system").glob("*.jsonl")).read_text().splitlines()[-1])
     assert line["event"] == "boom" and "database is down" in line["db_error"]
 
 
@@ -119,8 +120,8 @@ def test_prune_archives_by_month_and_expires_old_archives(store_settings):
     result = logs.prune(s)
     assert result["archived"] == 3 and not result["skipped"]
     assert store.search_logs()[1] == 2  # today's line + the "logs_pruned" note
-    names = [p.name for p in logs.archives(s)]
-    assert len(names) == 2 and all(logs.ARCHIVE_RE.match(n) for n in names)  # 900-day-old archive expired
+    paths = logs.archives(s)
+    assert paths and all(logs.MONTH_RE.match(p.name) and p.parent.name == "system" for p in paths)  # cli lines → system/
     assert result["deleted_archives"] and "ancient" not in "".join(gzip.open(p, "rt").read() for p in logs.archives(s))
     found = logs.search_archives(s, logs.build_filters(q="hundred", level="error"))
     assert len(found) == 1 and found[0]["archived"] and found[0]["agent"] == "blog-agent"
@@ -153,7 +154,7 @@ def test_backup_zip_holds_everything_and_rotates(settings):
     with zipfile.ZipFile(newest) as zf:
         names = zf.namelist()
         assert "database-logs.jsonl" in names and "manifest.json" in names
-        assert any(n.startswith("archive/keel-logs-") for n in names) and any(n.startswith("files/keel-") for n in names)
+        assert any(n.startswith("logs/archive/system/") for n in names) and "logs/system/" + datetime.now(timezone.utc).strftime("%Y-%m-%d.jsonl") in names
         assert "live line" in zf.read("database-logs.jsonl").decode()
 
 
@@ -173,6 +174,77 @@ def test_download_paths_are_checked(settings):
         logs.download_path(settings, "file", "../../secrets.env")
     with pytest.raises(ValueError):
         logs.download_path(settings, "archive", "keel-logs-2026-01.jsonl.gz")  # does not exist
+
+
+# ---------------------------------------------------------------------------- the folder tree
+def test_lines_land_in_their_folders(settings):
+    log = settings.log
+    log.info("agent", "run_started", "blog run", agent="blog-agent", run_id=1)
+    log.info("llm", "stage_generated", "wrote it", agent="blog-agent", run_id=1)
+    log.info("agent", "run_started", "routing", agent="business-orchestrator")
+    log.error("tool", "tool_failed", "csv broke", tool="csv-query")
+    log.info("tool", "secret_set", "Secret X saved")
+    log.info("handoff", "handoff_proposed", "to events")
+    log.info("memory", "memory_saved", "remembered")
+    log.warning("pack", "pack_added", "added with problems")
+    log.info("mcp", "start_run", "called")
+    log.info("web", "POST /api/profile", "saved")
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d") + ".jsonl"
+    expected = {"agents/blog-agent": 2, "orchestrator": 1, "tools/csv-query": 1, "tools/_other": 1, "handoffs": 1,
+                "memory": 1, "packs": 1, "system": 2, "errors": 2}
+    for folder, n in expected.items():
+        lines = (settings.logs_dir / folder / day).read_text().splitlines()
+        assert len(lines) == n, folder
+        # the folder filter in search selects exactly what the folder holds
+        assert settings.store().search_logs(**logs.build_filters(folder=folder))[1] == n, folder
+        assert all(json.loads(x)["id"] for x in lines)
+    assert settings.store().search_logs(**logs.build_filters(folder="agents"))[1] == 2
+    assert settings.store().search_logs(**logs.build_filters(folder="tools"))[1] == 2
+    info = {f["folder"]: f for f in logs.folders_info(settings)}
+    assert info["agents/blog-agent"]["days"][0]["path"] == f"agents/blog-agent/{day}"
+    assert info["errors"]["about"].startswith("Every warning")
+    with pytest.raises(ValueError):
+        logs.build_filters(folder="../secrets")
+    assert logs.folder_for({"component": "agent", "agent": "../../etc"}) == "agents/etc"
+
+
+def test_per_folder_retention(settings):
+    settings.log_folder_retention = "tools=30,errors=365,agents/blog-agent=10"
+    store = settings.store()
+    old_line(store, 40, "tool call", component="tool", tool="csv-query")             # tools: 30 days → archived
+    old_line(store, 40, "tool failure", level="error", component="tool", tool="csv-query")  # errors kept a year
+    old_line(store, 20, "blog stage", component="agent", agent="blog-agent")          # blog agent: 10 days → archived
+    old_line(store, 20, "event stage", component="agent", agent="event-agent")        # default 90 → kept
+    old_line(store, 100, "event old", component="agent", agent="event-agent")         # past 90 → archived
+    old_day = (datetime.now(timezone.utc) - timedelta(days=45)).strftime("%Y-%m-%d")
+    for folder in ("tools/csv-query", "agents/event-agent"):
+        (settings.logs_dir / folder).mkdir(parents=True)
+        (settings.logs_dir / folder / f"{old_day}.jsonl").write_text("{}\n")
+    assert logs.retention_for(settings, "tools/csv-query") == 30
+    assert logs.retention_for(settings, "agents/blog-agent") == 10 and logs.retention_for(settings, "agents/x") == 90
+    result = logs.prune(settings)
+    assert result["archived"] == 3 and result["deleted_day_files"] == 1  # the tools day file (45 > 30); events kept
+    left = {r["message"] for r in store.search_logs()[0]}
+    assert {"tool failure", "event stage"} <= left and not {"tool call", "blog stage", "event old"} & left
+    archived = {logs._rel(p, logs.archive_dir(settings)).rsplit("/", 1)[0] for p in logs.archives(settings)}
+    assert archived == {"tools/csv-query", "agents/blog-agent", "agents/event-agent"}
+    assert (settings.logs_dir / "agents/event-agent" / f"{old_day}.jsonl").exists()
+    found = logs.search_archives(settings, logs.build_filters(folder="agents/blog-agent"))
+    assert [r["message"] for r in found] == ["blog stage"]
+
+
+def test_folder_zip(settings):
+    settings.log.info("agent", "run_started", "today", agent="blog-agent")
+    old_line(settings.store(), 120, "long ago", component="agent", agent="blog-agent")
+    logs.prune(settings)
+    data, name = logs.folder_zip(settings, "agents/blog-agent")
+    assert name.startswith("keel-logs-agents-blog-agent-")
+    with zipfile.ZipFile(__import__("io").BytesIO(data)) as zf:
+        names = zf.namelist()
+    assert any(n.startswith("agents/blog-agent/") for n in names) and any(n.startswith("archive/agents/blog-agent/") for n in names)
+    data, _ = logs.folder_zip(settings, "agents/blog-agent", since=logs.parse_when("7d"))
+    with zipfile.ZipFile(__import__("io").BytesIO(data)) as zf:
+        assert not any(n.startswith("archive/") for n in zf.namelist())
 
 
 # ---------------------------------------------------------------------------- what gets logged
@@ -302,6 +374,17 @@ def test_logs_api(http, settings):
     with pytest.raises(urllib.error.HTTPError) as exc:
         call("/api/logs/download/file/..%2F..%2Fsecrets.env")
     assert exc.value.code == 404
+    folders, _ = call("/api/logs/folders")
+    tools = next(f for f in folders["folders"] if f["folder"] == "tools/csv-query")
+    raw, _ = call("/api/logs/download/file/" + tools["days"][0]["path"])
+    assert "csv-query could not read the file" in (raw if isinstance(raw, str) else raw.decode())
+    raw, headers = call("/api/logs/folder.zip?folder=tools/csv-query&since=7d")
+    assert raw[:2] == b"PK" and "keel-logs-tools-csv-query" in headers["Content-Disposition"]
+    by_folder, _ = call("/api/logs?folder=errors&since=7d")  # the tool error, and the bad request above
+    assert {r["level"] for r in by_folder["items"]} == {"error", "warning"} and by_folder["total"] == 2
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        call("/api/logs/folder.zip?folder=../../etc")
+    assert exc.value.code == 400
 
 
 def test_dashboard_crashes_are_logged_with_a_traceback(http, settings, monkeypatch):
@@ -334,4 +417,30 @@ def test_cli_logs_commands(tmp_path, monkeypatch, capsys):
     assert cli.main(["logs", "backup", "--to", str(tmp_path / "bk")]) == 0
     assert list((tmp_path / "bk").glob("keel-logs-*.zip"))
     assert cli.main(["logs", "show", "1"]) == 0 and "tool_failed" in capsys.readouterr().out
+    assert cli.main(["logs", "folders"]) == 0
+    out_text = capsys.readouterr().out
+    assert "tools/slack-notify/" in out_text and "errors/" in out_text
+    assert cli.main(["logs", "zip", "tools/slack-notify", "--out", str(tmp_path / "t.zip")]) == 0
+    assert zipfile.is_zipfile(tmp_path / "t.zip")
+    assert cli.main(["logs", "search", "--folder", "errors", "--since", "1d"]) == 0
+    assert "slack-notify needs" in capsys.readouterr().out
     assert cli.main(["logs", "search", "--since", "nonsense"]) == 2
+
+
+def test_keel_logs_skill_matches_the_code():
+    """The skill Claude uses to read logs must name every folder and the real MCP actions and CLI commands."""
+    from conftest import SKILLS
+
+    from keel.skills import parse_frontmatter
+
+    text = (SKILLS / "keel-logs" / "SKILL.md").read_text()
+    meta, body = parse_frontmatter(text)
+    assert meta["name"] == "keel-logs" and len(meta["description"]) <= 1024 and "agent" not in meta
+    reference = (SKILLS / "keel-logs" / "reference" / "log-reference.md").read_text()
+    for folder in logs.FOLDERS:
+        assert f"`{folder}" in body and f"**{folder}" in reference, folder
+    for action in ("search_logs", "get_log_stats"):
+        assert action in body
+    commands = cli.build_parser()._subparsers._group_actions[0].choices["logs"]._subparsers._group_actions[0].choices
+    listed = body.split("`keel logs ")[1].split("`")[0].split("|")  # `keel logs search|tail|...`
+    assert sorted(listed) == sorted(commands)

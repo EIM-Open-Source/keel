@@ -915,7 +915,7 @@ $("#new-agent-btn").onclick = window.openNewAgent;
 const LOG_RANGES = [["15m", "Last 15 minutes"], ["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", "Last 7 days"],
   ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["", "Everything kept"], ["custom", "Custom range…"]];
 const LOG_LEVELS = [["", "All levels"], ["info", "Info and up"], ["warning", "Warnings and errors"], ["error", "Errors only"], ["debug", "Everything (debug)"]];
-const LOG_FILTER_KEYS = ["q", "level", "component", "agent", "tool", "run_id", "event", "since", "until", "archived"];
+const LOG_FILTER_KEYS = ["q", "level", "folder", "component", "agent", "tool", "run_id", "event", "since", "until", "archived"];
 const logHref = (f) => "#/logs?" + new URLSearchParams(Object.entries(f).filter(([, v]) => v !== "" && v != null)).toString();
 const levelBadge = (l) => `<span class="lvl lvl-${esc(l)}">${esc(l)}</span>`;
 const fmtTs = (ts) => esc(ts.replace("T", " ").slice(0, 23));
@@ -944,6 +944,8 @@ async function viewLogs() {
   clearInterval(state.logTimer);
   const f = logFiltersFromHash();
   state.logFilters = f;
+  const tree = await api("/api/logs/folders");
+  state.logTree = tree;
   const stats = await api(`/api/logs/stats?since=${encodeURIComponent(["", "custom"].includes(f.since) || /^\d{4}-/.test(f.since) ? "7d" : f.since)}`);
   state.logStats = stats;
   const opt = (list, v) => list.map(([k, label]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(label)}</option>`).join("");
@@ -958,7 +960,8 @@ async function viewLogs() {
     <h1>Logs</h1>
     <p class="muted" style="max-width:900px">Everything that happens in Keel, time-stamped: agent runs and stages, the orchestrator, hand-offs,
       memory, tool runs, packs, calls from Claude and other AI apps, dashboard changes — and every error with its traceback.
-      Search it, follow it live, and export it for reports. Secrets are never written to the log.</p>
+      Search it, follow it live, and export it for reports. Secrets are never written to the log.
+      Or ask Claude: <em>“Did anything fail in Keel today, and why?”</em> (the <a href="#/skill/keel-logs">Keel Logs</a> skill).</p>
     <div class="log-summary">
       <div class="stat"><div class="n">${total}</div><div class="muted small">lines, last ${esc(stats.since)}</div></div>
       <div class="stat ${level("error") + level("critical") ? "bad" : ""}" onclick="location.hash='${logHref({ level: "error", since: stats.since })}'">
@@ -976,6 +979,7 @@ async function viewLogs() {
     <form id="log-filters" class="log-filters">
       <input name="q" value="${esc(f.q)}" placeholder='Search: words, "a phrase", -exclude' class="grow">
       <select name="level">${opt(LOG_LEVELS, f.level)}</select>
+      <select name="folder" title="What one log folder holds">${opt([["", "All folders"], ...tree.folders.filter((x) => x.searchable).map((x) => [x.folder, x.folder + "/"])], f.folder)}</select>
       <select name="component">${simple(stats.components, f.component, "All parts")}</select>
       <select name="agent">${simple(stats.agents, f.agent, "All agents")}</select>
       <select name="tool">${simple(stats.tools, f.tool, "All tools")}</select>
@@ -994,21 +998,23 @@ async function viewLogs() {
       ${logDownload(`/api/logs/export.csv?${logQuery(f)}`, "Export CSV")} ${logDownload(`/api/logs/export.jsonl?${logQuery(f)}`, "Export JSON lines")}</div>
     <div id="log-results"></div>
     <div id="log-more"></div>
+    <div id="log-folders"></div>
     <div id="log-maint"></div>`;
   const form = $("#log-filters");
   form.range.onchange = () => { form.querySelector(".custom-range").hidden = form.range.value !== "custom"; if (form.range.value !== "custom") form.requestSubmit(); };
-  for (const n of ["level", "component", "agent", "tool"]) form[n].onchange = () => form.requestSubmit();
+  for (const n of ["level", "folder", "component", "agent", "tool"]) form[n].onchange = () => form.requestSubmit();
   form.archived.onchange = () => form.requestSubmit();
   form.onsubmit = (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(form));
-    const out = { q: v.q, level: v.level, component: v.component, agent: v.agent, tool: v.tool, run_id: v.run_id.replace(/\D/g, ""),
+    const out = { q: v.q, level: v.level, folder: v.folder, component: v.component, agent: v.agent, tool: v.tool, run_id: v.run_id.replace(/\D/g, ""),
       event: f.event, archived: v.archived ? "1" : "" };
     if (v.range === "custom") { out.since = v.since || "all"; out.until = v.until || ""; } else out.since = v.range || "all";
     location.hash = logHref(out);
   };
   $("#log-live").onclick = toggleLive;
   await loadLogs(false);
+  renderLogFolders(tree, f);
   renderLogMaintenance(stats.maintenance);
 }
 
@@ -1102,23 +1108,61 @@ function toggleLive() {
   state.logTimer = setInterval(tick, 2000);
 }
 
+function renderLogFolders(tree, f) {
+  const period = (f.since && f.since !== "custom") ? f.since : "";
+  const kept = (d) => d ? `${d} days` : "forever";
+  const row = (x) => {
+    const depth = x.folder.split("/").length - 1;
+    const total = x.bytes + x.archive_bytes;
+    const searchLink = x.searchable ? `<a href="${esc(logHref({ folder: x.folder, since: "7d", level: "debug" }))}">search</a>` : "";
+    const zipHref = `/api/logs/folder.zip?${new URLSearchParams({ folder: x.folder, ...(period ? { since: period } : {}) })}`;
+    const files = x.days.slice(0, 31).map((d) => `<li>${logDownload(`/api/logs/download/file/${d.path.split("/").map(encodeURIComponent).join("/")}`, esc(d.name), "link")}
+        <span class="muted small">${fmtBytes(d.bytes)}</span></li>`).join("")
+      + (x.days.length > 31 ? `<li class="muted small">… ${x.days.length - 31} older days: use the zip</li>` : "")
+      + x.archives.map((a) => `<li>${logDownload(`/api/logs/download/archive/${a.path.split("/").map(encodeURIComponent).join("/")}`, "archive " + esc(a.name), "link")}
+        <span class="muted small">${fmtBytes(a.bytes)}</span></li>`).join("");
+    return `<tr class="folder-row ${total ? "" : "empty-folder"}" data-folder="${esc(x.folder)}">
+      <td class="mono" style="padding-left:${10 + depth * 18}px">${depth ? "└ " : ""}${esc(x.folder.split("/").pop())}/</td>
+      <td class="small muted">${esc(x.about || (x.folder.startsWith("agents/") ? "this agent" : x.folder.startsWith("tools/") ? "this tool" : ""))}</td>
+      <td class="small nowrap">${x.children != null ? `<span class="muted">${x.children} folder${x.children === 1 ? "" : "s"} below</span>` : x.days.length ? `${x.days.length} day${x.days.length === 1 ? "" : "s"}<br><span class="muted">${esc(x.oldest)} → ${esc(x.newest)}</span>` : `<span class="muted">—</span>`}</td>
+      <td class="small nowrap">${x.children != null ? "" : x.archives.length ? `${x.archives.length} month${x.archives.length === 1 ? "" : "s"}` : `<span class="muted">—</span>`}</td>
+      <td class="small nowrap">${total ? fmtBytes(total) : ""}</td>
+      <td class="small nowrap">${kept(x.retention_days)}</td>
+      <td class="small nowrap">${searchLink}${total && x.searchable ? ` · ${logDownload(zipHref, "zip", "link")}` : ""}</td></tr>
+      <tr class="folder-files" hidden><td colspan="7"><ul class="files day-files">${files || `<li class="muted small">No files yet.</li>`}</ul></td></tr>`;
+  };
+  $("#log-folders").innerHTML = `<details class="option log-maint" ${f.folder ? "open" : ""}><summary><strong>Log folders</strong>
+      <span class="muted small">— one per agent and tool, plus the orchestrator, hand-offs, memory, packs, system and errors</span></summary>
+    <p class="small">Every line is also written to a daily file in its folder (<code>${esc(tree.logs_dir)}/agents/blog-agent/2026-12-20.jsonl</code>);
+      warnings and errors are copied to <code>errors/</code> as well. Click a folder for its daily files and archives;
+      <em>zip</em> downloads the folder${period ? ` for the chosen period (${esc(period)})` : ""}.</p>
+    <table class="runs-table folders-table"><thead><tr><th>Folder</th><th>Holds</th><th>Daily files</th><th>Archived</th><th>Size</th><th>Kept</th><th></th></tr></thead>
+      <tbody>${tree.folders.map(row).join("")}</tbody></table></details>`;
+  $("#log-folders").querySelectorAll("tr.folder-row").forEach((tr) => (tr.onclick = (e) => {
+    if (e.target.closest("a, button")) return;
+    tr.nextElementSibling.hidden = !tr.nextElementSibling.hidden;
+  }));
+}
+
 function renderLogMaintenance(m) {
   const list = (items, kind) => items.length ? `<ul class="files">${items.map((x) => `<li>${logDownload(`/api/logs/download/${kind}/${encodeURIComponent(x.name)}`, esc(x.name), "link")}
     <span class="muted small">${fmtBytes(x.bytes)} · ${esc(x.modified.replace("T", " ").slice(0, 16))}</span></li>`).join("")}</ul>` : `<p class="muted small">None yet.</p>`;
   $("#log-maint").innerHTML = `<details class="option log-maint"><summary><strong>Retention, archives and backups</strong>
       <span class="muted small">— kept ${m.retention_days ? `${m.retention_days} days` : "forever"}, archives ${m.archive_days ? `${m.archive_days} days` : "forever"}</span></summary>
-    <p>Lines stay searchable here for <strong>${m.retention_days ? `${m.retention_days} days` : "ever"}</strong>. After that they move (once a day, automatically)
-      into a compressed monthly archive, which is still searchable with <em>include archives</em>; archives are deleted after
-      <strong>${m.archive_days ? `${m.archive_days} days` : "never"}</strong>. A backup is one zip of everything: lines, archives and log files.
+    <p>Lines stay searchable here, and in their folder's daily files, for <strong>${m.retention_days ? `${m.retention_days} days` : "ever"}</strong>
+      (or their folder's own period, below; warnings and errors at least as long as <code>errors/</code>). After that they move (once a day, automatically)
+      into the folder's compressed monthly archive, still searchable with <em>include archives</em>; archives are deleted after
+      <strong>${m.archive_days ? `${m.archive_days} days` : "never"}</strong>. A backup is one zip of everything: the database's lines and the whole folder tree.
       Last tidy-up: ${esc(m.last_prune ? m.last_prune.replace("T", " ").slice(0, 16) + " UTC" : "not yet")}.</p>
     <div class="actions-row"><button class="btn" onclick="logsPrune()">Archive old lines now</button>
       <button class="btn" onclick="logsBackup()">Back up logs now</button></div>
     <div class="maint-grid">
-      <div><h3>Monthly archives</h3>${list(m.archives, "archive")}</div>
       <div><h3>Backups <span class="muted small">(newest ${m.backups_keep} kept)</span></h3>${list(m.backups, "backup")}</div>
-      <div><h3>Log files</h3>${list(m.files, "file")}</div>
+      <div><h3>Retention per folder</h3>${Object.keys(m.folder_retention).length ? `<ul class="files">${Object.entries(m.folder_retention).map(([k, v]) =>
+        `<li><code>${esc(k)}/</code><span class="small">${v ? `${v} days` : "forever"}</span></li>`).join("")}</ul>` : `<p class="muted small">Every folder: ${m.retention_days ? `${m.retention_days} days` : "forever"}.</p>`}</div>
     </div>
     <p class="muted small">Change these with settings: <code>KEEL_LOG_RETENTION_DAYS</code> (now ${m.retention_days}),
+      <code>KEEL_LOG_FOLDER_RETENTION</code> (e.g. <code>tools=30,errors=365,agents/blog-agent=180</code>),
       <code>KEEL_LOG_ARCHIVE_DAYS</code> (now ${m.archive_days}), <code>KEEL_LOG_BACKUPS</code>, <code>KEEL_LOG_BACKUP_DIR</code>
       (e.g. a synced or mounted folder) and <code>KEEL_LOG_LEVEL</code> (now ${esc(m.level)}). Folder: <code>${esc(m.logs_dir)}</code></p>
   </details>`;

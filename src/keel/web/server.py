@@ -177,7 +177,8 @@ class Api:
         return logs_mod.build_filters(q=q.get("q", ""), level=q.get("level") or None, component=q.get("component") or None,
                                       agent=q.get("agent") or None, tool=q.get("tool") or None, run_id=q.get("run_id") or None,
                                       event=q.get("event") or None, caller=q.get("caller") or None,
-                                      since=q.get("since") or None, until=q.get("until") or None)
+                                      since=q.get("since") or None, until=q.get("until") or None,
+                                      folder=q.get("folder") or None)
 
     def logs_search(self, q: dict) -> dict:
         filters = self._log_filters(q)
@@ -212,6 +213,15 @@ class Api:
         from datetime import datetime
 
         return logs_mod.export_text(rows, fmt), f"keel-logs-{datetime.now():%Y%m%d-%H%M}.{fmt}"
+
+    def log_folders(self) -> dict:
+        return {"folders": logs_mod.folders_info(self.settings), "about": logs_mod.FOLDERS,
+                "logs_dir": str(self.settings.logs_dir)}
+
+    def log_folder_zip(self, q: dict) -> tuple[bytes, str]:
+        return logs_mod.folder_zip(self.settings, q.get("folder", ""), since=logs_mod.parse_when(q.get("since") or None),
+                                   until=logs_mod.parse_when(q.get("until") or None),
+                                   include_archives=q.get("archived", "1") in ("1", "true"))
 
     def log_download(self, kind: str, name: str) -> Path:
         try:
@@ -698,7 +708,12 @@ def make_handler(api: Api):
                 text, name = api.logs_export(q, m.group(1))
                 ctype = "text/csv; charset=utf-8" if m.group(1) == "csv" else "application/x-ndjson; charset=utf-8"
                 return self._send(200, text.encode("utf-8"), ctype, {"Content-Disposition": f'attachment; filename="{name}"'})
-            m = re.fullmatch(r"/api/logs/download/(archive|backup|file)/([^/]+)", path)
+            if method == "GET" and path == "/api/logs/folders":
+                return self._json(api.log_folders())
+            if method == "GET" and path == "/api/logs/folder.zip":
+                data, name = api.log_folder_zip(q)
+                return self._send(200, data, "application/zip", {"Content-Disposition": f'attachment; filename="{name}"'})
+            m = re.fullmatch(r"/api/logs/download/(archive|backup|file)/(.+)", path)
             if method == "GET" and m:
                 file = api.log_download(m.group(1), unquote(m.group(2)))
                 return self._send(200, file.read_bytes(), "application/octet-stream",

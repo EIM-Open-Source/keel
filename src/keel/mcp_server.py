@@ -304,7 +304,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     @_reported
     def search_logs(query: str = "", level: str = "", component: str = "", agent: str = "", tool: str = "",
                     run_id: int | None = None, since: str = "", until: str = "", limit: int = 50,
-                    include_archived: bool = False) -> dict:
+                    include_archived: bool = False, folder: str = "") -> dict:
         """Search Keel's system log: every agent run and stage, hand-off, memory change, tool run,
         pack change, MCP call, dashboard change and error, time-stamped (UTC). Use it when
         something failed or the owner asks "what happened?". Lines with a traceback have "trace".
@@ -321,14 +321,19 @@ def build_server(settings: Settings | None = None) -> MCPServer:
             until: End of the time range (same formats).
             limit: Most lines to return (newest first, up to 500).
             include_archived: Also search the monthly archives (lines older than the retention period).
+            folder: Only what one log folder holds: agents, agents/<agent>, orchestrator, tools,
+                tools/<tool>, handoffs, memory, packs, system or errors.
         """
-        return service.search_logs(query, level, component, agent, tool, run_id, since, until, limit, include_archived)
+        return service.search_logs(query, level, component, agent, tool, run_id, since, until, limit, include_archived,
+                                   folder)
 
     @server.tool()
     @_reported
     def get_log_stats(since: str = "7d") -> dict:
-        """Summarise the system log for a period: lines by level, component and agent, per day, and
-        the most frequent warnings and errors. Good for "is anything going wrong?" and reports.
+        """Summarise the system log for a period: lines by level, component and agent, per day, the
+        most frequent warnings and errors, and the log folders (one per agent and tool, plus
+        orchestrator, handoffs, memory, packs, system, errors) with how long each is kept.
+        Good for "is anything going wrong?" and reports.
 
         Args:
             since: How far back: "24h", "7d", "30d", or a date like "2026-12-01".
