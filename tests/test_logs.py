@@ -1,5 +1,6 @@
 import gzip
 import json
+import time
 import threading
 import urllib.error
 import urllib.request
@@ -380,7 +381,13 @@ def test_logs_api(http, settings):
     assert "csv-query could not read the file" in (raw if isinstance(raw, str) else raw.decode())
     raw, headers = call("/api/logs/folder.zip?folder=tools/csv-query&since=7d")
     assert raw[:2] == b"PK" and "keel-logs-tools-csv-query" in headers["Content-Disposition"]
-    by_folder, _ = call("/api/logs?folder=errors&since=7d")  # the tool error, and the bad request above
+    # The tool error, and the bad request above. The server logs a request just after answering it,
+    # so give that line a moment to land.
+    for _ in range(40):
+        by_folder, _ = call("/api/logs?folder=errors&since=7d")
+        if by_folder["total"] >= 2:
+            break
+        time.sleep(0.05)
     assert {r["level"] for r in by_folder["items"]} == {"error", "warning"} and by_folder["total"] == 2
     with pytest.raises(urllib.error.HTTPError) as exc:
         call("/api/logs/folder.zip?folder=../../etc")
