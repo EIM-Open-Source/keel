@@ -19,6 +19,17 @@ def _private_logs(tmp_path, monkeypatch):
     monkeypatch.setenv("KEEL_LOGS_DIR", str(tmp_path / "logs"))
 
 
+@pytest.fixture(autouse=True)
+def _no_extensions(monkeypatch):
+    """Installed extensions (e.g. a private app package in the same venv) must not change test results."""
+    from keel import extensions
+
+    monkeypatch.setenv("KEEL_EXTENSIONS", "off")
+    extensions._loaded = None
+    yield
+    extensions._loaded = None
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Settings with an empty SQLite database in a temp folder (never the real data/)."""

@@ -35,7 +35,9 @@ def _run_window(url: str) -> bool:
         webview.settings["ALLOW_DOWNLOADS"] = True
     except Exception:
         pass
-    webview.create_window("Keel", url, width=1280, height=840, min_size=(900, 600))
+    from .extensions import app_name
+
+    webview.create_window(app_name(), url, width=1280, height=840, min_size=(900, 600))
     try:
         webview.start()
     except Exception:
@@ -77,7 +79,9 @@ def main(argv: list[str] | None = None) -> None:
 
     if "--browser" in argv or not _run_window(window_page):
         paths.open_url(start_page)
-        print(f"Keel is running at {url} — press Ctrl-C to quit.", flush=True)
+        from .extensions import app_name
+
+        print(f"{app_name()} is running at {url} — press Ctrl-C to quit.", flush=True)
         try:
             while True:
                 time.sleep(3600)

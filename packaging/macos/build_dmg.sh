@@ -4,13 +4,14 @@
 # Optional signing/notarization (set these to produce an app that opens without warnings):
 #   MACOS_SIGN_IDENTITY="Developer ID Application: Your Org (TEAMID)"
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD   (app-specific password for notarytool)
+# A product built on Keel sets KEEL_BUILD_* (see keel.spec) and optionally DMG_NAME.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-APP="Keel"
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+APP="${KEEL_BUILD_APP_NAME:-Keel}"
+VERSION="${KEEL_BUILD_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)}"
 ARCH=$(uname -m)
-DMG="dist/keel-${VERSION}-macos-${ARCH}.dmg"
+DMG="dist/${DMG_NAME:-keel}-${VERSION}-macos-${ARCH}.dmg"
 
 [[ "$(uname)" == "Darwin" ]] || { echo "The DMG can only be built on macOS."; exit 1; }
 
@@ -25,9 +26,9 @@ if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
 fi
 
 # Smoke test: the bundled executable must answer an MCP initialize request.
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
-  | KEEL_HOME="$(mktemp -d)" "dist/$APP.app/Contents/MacOS/$APP" mcp 2>/dev/null | head -1 | grep -q '"serverInfo"' \
-  && echo "✓ MCP smoke test passed" || { echo "✗ MCP smoke test failed"; exit 1; }
+REPLY=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+  | KEEL_HOME="$(mktemp -d)" "dist/$APP.app/Contents/MacOS/$APP" mcp 2>/dev/null | head -1 || true)
+if [[ "$REPLY" == *'"serverInfo"'* ]]; then echo "✓ MCP smoke test passed"; else echo "✗ MCP smoke test failed"; exit 1; fi
 
 STAGE=$(mktemp -d)
 cp -R "dist/$APP.app" "$STAGE/"

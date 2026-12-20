@@ -34,7 +34,8 @@
 - **memory** — `memory_saved` (scope, collection, key), `memory_forgotten`.
 - **packs** — `pack_added` (warning when it has problems), `pack_updated`, `pack_synced`,
   `pack_removed`, `add_pack_failed` / `update_pack_failed` / `sync_pack_failed` / ...
-- **system** — `server_started`; MCP actions (`start_run`, `approve_stage`, `run_tool`, ...;
+- **system** — `server_started`; `extension_loaded` / `extension_failed` (an extension package,
+  data.extension and data.hook say which); MCP actions (`start_run`, `approve_stage`, `run_tool`, ...;
   warning when Keel refused the call, error with traceback when Keel crashed); dashboard
   `POST|PUT|DELETE /api/...` with status, `request_failed` (500 with traceback);
   `command_failed` (CLI); `uncaught_exception`, `thread_exception`, Python library warnings

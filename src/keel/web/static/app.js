@@ -129,7 +129,7 @@ function renderSidebar() {
   const bySource = {};
   for (const a of fromPacks) (bySource[a.source] ??= []).push(a);
   $("#side-packs").innerHTML = Object.entries(bySource).map(([src, list]) =>
-    `<div class="side-label">Pack: ${esc(src)}</div><ul>${list.map(link).join("")}</ul>`).join("")
+    `<div class="side-label">${(state.ext?.extensions || []).some((e) => e.name === src) ? "" : "Pack: "}${esc(src)}</div><ul>${list.map(link).join("")}</ul>`).join("")
     + `<ul><li><a href="#/packs" data-nav="packs" class="side-packs-link">⊕ Packs<small>agents and tools from other repos</small></a></li></ul>`;
   $("#side-other").innerHTML = others().map(link).join("");
   $("#side-other-label").hidden = others().length === 0;
@@ -1184,6 +1184,42 @@ window.logsBackup = async () => {
   } catch (e) { toast(e.message, true); }
 };
 
+// ---------------------------------------------------------------- extensions
+// Installed extensions (see docs/extensions.md) can rebrand the dashboard and add pages. A page's
+// script registers itself: window.keelPages["<extension>/<page>"] = async (el, keel) => { ... }.
+window.keelPages = window.keelPages || {};
+const loadedScripts = {};
+
+async function loadExtensions() {
+  try { state.ext = await api("/api/extensions"); } catch { state.ext = { branding: {}, extensions: [] }; }
+  const b = state.ext.branding || {};
+  if (b.app_name) { document.title = b.app_name; $("#brand-name").textContent = b.app_name; }
+  if (b.logo) $("#brand-logo").innerHTML = `<img src="${esc(b.logo)}" alt="" class="brand-img">`;
+  if (b.accent && /^#[0-9a-fA-F]{3,8}$/.test(b.accent)) document.documentElement.style.setProperty("--accent", b.accent);
+  const pages = (state.ext.extensions || []).flatMap((e) => e.pages || []);
+  $("#ext-nav").innerHTML = pages.map((p) =>
+    `<a href="#/ext/${esc(p.extension)}/${esc(p.id)}" data-nav="ext-${esc(p.extension)}-${esc(p.id)}">${esc(p.title)}</a>`).join("");
+}
+
+function loadScript(src) {
+  return (loadedScripts[src] ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(`Could not load ${src}`));
+    document.head.appendChild(s);
+  }));
+}
+
+async function viewExtensionPage(extName, pageId) {
+  highlightNav(`ext-${extName}-${pageId}`);
+  const page = (state.ext?.extensions || []).flatMap((e) => e.pages || []).find((p) => p.extension === extName && p.id === pageId);
+  if (!page) { $("#main").innerHTML = `<p class="muted">No page ${esc(extName)}/${esc(pageId)}.</p>`; return; }
+  await loadScript(page.script);
+  const render = window.keelPages[`${extName}/${pageId}`];
+  if (typeof render !== "function") throw new Error(`${page.title}: the page script did not register itself`);
+  $("#main").innerHTML = "";
+  await render($("#main"), { api, esc, toast, markdown, state });
+}
+
 // ---------------------------------------------------------------- router
 window.route = route;
 async function route() {
@@ -1207,6 +1243,7 @@ async function route() {
     else if (parts[0] === "talk") await viewTalk();
     else if (parts[0] === "profile") await viewProfile();
     else if (parts[0] === "logs") await viewLogs();
+    else if (parts[0] === "ext") await viewExtensionPage(parts[1], parts[2]);
     else viewOverview();
   } catch (e) {
     toast(e.message, true);
@@ -1221,4 +1258,4 @@ document.addEventListener("keydown", (e) => {
 
 if (inAppWindow) $("#open-browser-btn").hidden = false;
 $("#open-browser-btn").onclick = window.openInBrowser;
-loadSkills().then(route).catch((e) => toast(e.message, true));
+loadExtensions().then(loadSkills).then(route).catch((e) => toast(e.message, true));

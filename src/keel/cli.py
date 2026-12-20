@@ -115,6 +115,25 @@ def cmd_db(settings: Settings, _args) -> int:
     return 0
 
 
+def cmd_extensions(settings: Settings, _args) -> int:
+    from . import __version__, extensions
+
+    info = extensions.info()
+    print(f"{info['branding']['app_name']} (Keel {__version__})")
+    if not info["extensions"]:
+        print("No extensions installed.")
+    for e in info["extensions"]:
+        status = f"❌ {e['error']}" if e["error"] else "✅"
+        print(f"  {status} {e['name']} {e['version']}  {e['title']}")
+        for problem in e["errors"]:
+            print(f"     ⚠ {problem}")
+        for page in e["pages"]:
+            print(f"     page: {page['title']} (#/ext/{e['name']}/{page['id']})")
+    for source, path in extensions.skill_dirs(settings) + extensions.tool_dirs(settings):
+        print(f"  {source}: {path}")
+    return 0
+
+
 def cmd_chat(settings: Settings, _args) -> int:
     from .orchestrator import Orchestrator
 
@@ -503,6 +522,8 @@ def build_parser() -> argparse.ArgumentParser:
     inst.set_defaults(func=cmd_install_desktop)
 
     sub.add_parser("db", help="Show which database is in use").set_defaults(func=cmd_db)
+    sub.add_parser("extensions", help="Show installed extensions (packages that add to Keel)").set_defaults(func=cmd_extensions)
+    p.add_argument("--version", action="version", version=f"keel {__import__('keel').__version__}")
 
     ui = sub.add_parser("ui", help="Open the local web UI to browse and edit agents")
     ui.add_argument("--port", type=int, default=8765)

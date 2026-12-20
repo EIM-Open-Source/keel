@@ -96,16 +96,22 @@ class Settings:
         return self._store
 
     def skill_sources(self) -> list[tuple[str, Path]]:
-        """Where agents come from: local skills first, then every installed agent pack."""
+        """Where agents come from: local skills first, then every installed agent pack, then extensions."""
         from .packs import list_packs
 
-        return [("local", self.skills_dir)] + [(p.name, p.skills_dir) for p in list_packs(self.packs_dir)[0]]
+        from . import extensions
+
+        packs = [(p.name, p.skills_dir) for p in list_packs(self.packs_dir)[0]]
+        return [("local", self.skills_dir)] + packs + extensions.skill_dirs(self)
 
     def tool_sources(self) -> list[tuple[str, Path]]:
-        """Where tools come from: your own (and the built-in) tools first, then every pack's tools/."""
+        """Where tools come from: your own (and the built-in) tools first, then every pack's tools/, then extensions."""
         from .packs import list_packs
 
-        return [("local", self.tools_dir)] + [(p.name, p.tools_dir) for p in list_packs(self.packs_dir)[0]]
+        from . import extensions
+
+        packs = [(p.name, p.tools_dir) for p in list_packs(self.packs_dir)[0]]
+        return [("local", self.tools_dir)] + packs + extensions.tool_dirs(self)
 
     def business_profile(self) -> str:
         """Return the business profile text, or "" if none has been written yet."""

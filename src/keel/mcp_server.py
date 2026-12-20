@@ -19,7 +19,7 @@ import time
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import paths
+from . import __version__, extensions, paths
 from .config import Settings
 from .service import AgentService, ServiceError
 
@@ -123,7 +123,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     _reported = _reporter(service.settings)
     dashboard: dict = {}
     dashboard_lock = threading.Lock()
-    server = MCPServer(name="keel", title="Keel", instructions=INSTRUCTIONS, version="0.1.0")
+    server = MCPServer(name="keel", title=extensions.app_name(), instructions=INSTRUCTIONS, version=__version__)
 
     # ------------------------------------------------------------------ discovery
     @server.tool()
@@ -498,6 +498,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     for agent in service.list_agents():
         _add_agent_prompt(server, agent)
 
+    extensions.register_mcp(server, service.settings, _reported)
+
     @server.prompt(name="business-orchestrator", title="Business Orchestrator",
                    description="Describe a goal; Claude picks the right agent(s) and runs them with you.")
     def orchestrator_prompt(goal: str) -> str:
@@ -536,6 +538,7 @@ def start_logging(settings: Settings, process: str) -> None:
     log = logs.install(settings, process)
     log.info("system", "server_started", f"Keel {process} server started", data={"database": settings.store().backend})
     logs.start_maintenance(settings)
+    extensions.on_start(settings, process)
 
 
 if __name__ == "__main__":

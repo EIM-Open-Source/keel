@@ -239,6 +239,14 @@ in the dashboard); its agents and tools appear next to the built-in ones. Instal
 your own git login (so private repos just work), and runs and memory stay local. Full spec:
 [docs/agent-packs.md](docs/agent-packs.md).
 
+### Extensions
+
+Python code that changes Keel itself (extra MCP tools, dashboard pages, bundled agents and tools,
+your own name and logo) goes in an **extension**: a package in its own repository that Keel loads
+at start through the `keel.extensions` entry point. Keel's code stays unchanged, and the same
+spec file builds an app with your extension bundled in. `keel extensions` shows what is loaded.
+Spec: [docs/extensions.md](docs/extensions.md).
+
 ### Agent memory
 
 All agents share **one** `memories` table, so nobody adds tables when they add an agent.
@@ -299,7 +307,8 @@ make app-dev # run the app from source (native window with pywebview, otherwise 
 
 The app is one program with two modes: double-clicked it shows the dashboard; started as
 `Keel mcp` (which is what Claude Desktop runs after you click Connect) it is the
-MCP server. Pushing a tag like `v0.2.0` builds both packages in CI and attaches them to a release.
+MCP server. Pushing a tag like `v0.2.0` builds both packages in CI and attaches them to a release
+(see [CHANGELOG.md](CHANGELOG.md); `keel --version` prints the installed version).
 
 ## Run it on your own cloud server
 
@@ -421,6 +430,7 @@ Data isn't copied between them. The skills themselves stay as markdown files in 
 | `KEEL_LOG_FOLDER_RETENTION` | — | per-folder days, e.g. `tools=30,errors=365,agents/blog-agent=180` |
 | `KEEL_LOG_ARCHIVE_DAYS` | `365` | days monthly archives are kept (0 = forever) |
 | `KEEL_LOG_BACKUPS` / `KEEL_LOG_BACKUP_DIR` | `10` / `logs/backups` | how many log backups to keep, and where |
+| `KEEL_EXTENSIONS` | — | `off` to load no extensions, or extra extension modules to load |
 | `LUMA_API_KEY` | — | for the (stub) Luma publisher |
 
 ## Repository layout
@@ -446,6 +456,7 @@ src/keel/
   toolkit.py       helpers for writing a tool in Python
   store.py         database layer (SQLite or Postgres via SQLAlchemy)
   logs.py          the system log: writing, redaction, search filters, retention, archives, backups
+  extensions.py    loads extensions (docs/extensions.md): MCP tools, pages, agents, branding
   desktop.py       installs the MCP server into Claude Desktop's config
   llm.py           Claude API wrapper (streaming, adaptive thinking, fallbacks)
   review.py        console / auto-approve reviewers
@@ -479,6 +490,9 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [x] Local UI to browse, edit and create agents and view runs
 - [x] MCP server for Claude Desktop, with runs stored in SQLite or Postgres
 - [x] One-click Claude Desktop extension (.mcpb) and a Mac app (.dmg) so non-technical users skip the terminal
+- [x] Extensions: packages that add MCP tools, dashboard pages, agents and branding (docs/extensions.md)
+- [ ] Knowledge folder: drop in documents and pages; agents and Claude search them
+- [ ] Schedules: reminders, recurring tool jobs and AI jobs
 - [ ] Signed + notarized Mac builds (needs an Apple Developer ID), Intel/universal build, Windows installer
 - [ ] Database migrations (Alembic) once the schema starts changing
 - [x] Clarity, offer and daily check-in agents; hand-offs + board; shared agent memory

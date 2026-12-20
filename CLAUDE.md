@@ -37,6 +37,12 @@
   a licence). Writing a log line must never raise. Lines also go to the folder tree
   (`logs/<folder>/YYYY-MM-DD.jsonl`, `folder_for` in logs.py): a new component needs a folder
   rule there and in `folder_filters`, and an update to `skills/keel-logs` (how Claude reads logs).
+- Extensions (`extensions.py`, spec in docs/extensions.md) add MCP tools, dashboard pages,
+  agents, tools and branding from separate packages. Keep the hooks stable within a minor
+  version, list changes in CHANGELOG.md, and never put an extension's own (possibly
+  proprietary) code into this repo. Use `extensions.app_name()` where the product name is shown.
+  A loading or hook failure must be logged, never raised. Bump the version in both
+  `pyproject.toml` and `keel/__init__.py` (a test checks they match).
 - Agents come from several sources: use `settings.skill_sources()` / `discover_agents(...)`,
   not `settings.skills_dir` alone, when listing agents (tools: `settings.tool_sources()`).
 - Cloud servers (`deploy/`): Caddy does HTTPS, the dashboard password and the MCP token; the

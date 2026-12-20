@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import yaml
 
 from .. import logs as logs_mod
-from .. import paths
+from .. import __version__, extensions, paths
 from ..config import Settings
 from ..service import AgentService, ServiceError
 from ..skills import load_skill, parse_frontmatter, read_guide
@@ -274,8 +274,14 @@ class Api:
             raise ApiError("File not found", HTTPStatus.NOT_FOUND)
         return {"path": rel, "content": path.read_text(encoding="utf-8")}
 
+    def _writable(self, source: str) -> None:
+        if extensions.is_extension_source(source):
+            raise ApiError(f"Agents from the {source} extension are read-only. Copy the agent to change it.",
+                           HTTPStatus.FORBIDDEN)
+
     def write_skill_file(self, rel: str, content: str) -> dict:
         source, _, path = self._resolve(rel)
+        self._writable(source)
         if not path.is_file():
             raise ApiError("File not found", HTTPStatus.NOT_FOUND)
         validate_skill_file(path, content)
@@ -296,6 +302,7 @@ class Api:
         base = self._sources().get(destination or "local")
         if base is None:
             raise ApiError(f"No agent pack named {destination}")
+        self._writable(destination or "local")
         if any((b / name).exists() for _, b in self.settings.skill_sources()):
             raise ApiError(f"{name} already exists")
         folder = base / name
@@ -331,6 +338,7 @@ class Api:
         stages.append(name)
         skill_md.write_text(_dump_skill_md(meta, body), encoding="utf-8")
         source = next(src for src, b in self.settings.skill_sources() if b / skill == folder)
+        self._writable(source)
         return {"skill": skill_summary(folder, source), "file": f"{_prefix(source)}{skill}/stages/{filename}"}
 
     # -- runs (database) --------------------------------------------------------
@@ -459,7 +467,21 @@ class Api:
             # A frozen Mac app run from the DMG or Downloads moves later; Claude would lose it.
             "app_location_ok": not paths.is_frozen() or platform.system() != "Darwin" or str(exe).startswith("/Applications/"),
             "can_restart_claude": platform.system() == "Darwin" and not paths.server_mode(),
+            "version": __version__,
+            "app_name": extensions.app_name(),
         }
+
+    def extensions_info(self) -> dict:
+        return {"version": __version__, **extensions.info()}
+
+    def extension_call(self, method: str, name: str, rest: str, q: dict, body: dict | None):
+        for ext, m, pattern, handler in extensions.web_routes(self.settings):
+            if ext.name != name or m != method:
+                continue
+            match = pattern.fullmatch(rest)
+            if match:
+                return handler(self.settings, match, q, body)
+        raise ApiError("Not found", HTTPStatus.NOT_FOUND)
 
     def setup_status(self) -> dict:
         from .. import desktop
@@ -599,6 +621,12 @@ def make_handler(api: Api):
                     return self._static(path)
                 if path.startswith("/api/logs"):
                     return self._logs_route(method, path, q)
+                if method == "GET" and path == "/api/extensions":
+                    return self._json(api.extensions_info())
+                if path.startswith("/api/ext/"):
+                    name, _, rest = path.removeprefix("/api/ext/").partition("/")
+                    body = self._body() if method in ("POST", "PUT") else None
+                    return self._json(api.extension_call(method, name, rest, q, body))
                 if method == "GET" and path == "/api/skills":
                     return self._json(api.list_skills())
                 if method == "GET" and path == "/api/skill-file":
@@ -728,10 +756,18 @@ def make_handler(api: Api):
 
         def _static(self, path: str):
             rel = "index.html" if path in ("/", "") else path.lstrip("/")
-            file = _within(STATIC_DIR, rel)
+            base = STATIC_DIR
+            if rel.startswith("ext/"):  # an extension's own files: /ext/<name>/<file>
+                name, _, rel = rel.removeprefix("ext/").partition("/")
+                ext = extensions.get(name)
+                base = ext.static_dir if ext else None
+                if base is None or not rel:
+                    return self._send(404, b"Not found", "text/plain")
+            file = _within(base, rel)
             if not file.is_file():
                 return self._send(404, b"Not found", "text/plain")
-            types = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+            types = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml",
+                     ".png": "image/png", ".json": "application/json"}
             self._send(200, file.read_bytes(), types.get(file.suffix, "application/octet-stream"))
 
         def do_GET(self):
@@ -769,6 +805,7 @@ def serve(settings: Settings | None = None, host: str = "127.0.0.1", port: int =
     logs_mod.install(settings, "ui")
     settings.log.info("system", "server_started", f"Keel dashboard started on port {port}")
     logs_mod.start_maintenance(settings)
+    extensions.on_start(settings, "ui")
     httpd = ThreadingHTTPServer((host, port), make_handler(Api(settings)))
     url = f"http://localhost:{port}"
     print(f"Keel UI running at {url}  (Ctrl-C to stop)")
