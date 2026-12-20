@@ -471,6 +471,30 @@ class Api:
             "app_name": extensions.app_name(),
         }
 
+    # ------------------------------------------------------------------ remote connector
+    def connector_info(self) -> dict:
+        from .. import oauth
+
+        url = paths.public_url() or (paths.share_info() or {}).get("url", "")
+        return {"public_url": url, "mcp_url": f"{url}/mcp" if url else "", "server_mode": paths.server_mode(),
+                "pending": oauth.pending(self.settings), "connected": oauth.connected(self.settings)}
+
+    def connector_decide(self, code: str, approve: bool) -> dict:
+        from .. import oauth
+
+        try:
+            return oauth.decide(self.settings, code, approve, caller="ui")
+        except ValueError as exc:
+            raise ApiError(str(exc)) from exc
+
+    def connector_revoke(self, client_id: str) -> dict:
+        from .. import oauth
+
+        try:
+            return oauth.revoke(self.settings, client_id, caller="ui")
+        except ValueError as exc:
+            raise ApiError(str(exc), HTTPStatus.NOT_FOUND) from exc
+
     def extensions_info(self) -> dict:
         return {"version": __version__, **extensions.info()}
 
@@ -621,6 +645,13 @@ def make_handler(api: Api):
                     return self._static(path)
                 if path.startswith("/api/logs"):
                     return self._logs_route(method, path, q)
+                if method == "GET" and path == "/api/connector":
+                    return self._json(api.connector_info())
+                if method == "POST" and path == "/api/connector/decide":
+                    b = self._body()
+                    return self._json(api.connector_decide(str(b.get("code", "")), bool(b.get("approve"))))
+                if method == "POST" and path == "/api/connector/revoke":
+                    return self._json(api.connector_revoke(str(self._body().get("client_id", ""))))
                 if method == "GET" and path == "/api/extensions":
                     return self._json(api.extensions_info())
                 if path.startswith("/api/ext/"):

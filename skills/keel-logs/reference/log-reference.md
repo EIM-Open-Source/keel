@@ -36,7 +36,10 @@
   `pack_removed`, `add_pack_failed` / `update_pack_failed` / `sync_pack_failed` / ...
 - **system** — `server_started`; `extension_loaded` / `extension_failed` (an extension package,
   data.extension and data.hook say which); MCP actions (`start_run`, `approve_stage`, `run_tool`, ...;
-  warning when Keel refused the call, error with traceback when Keel crashed); dashboard
+  warning when Keel refused the call, error with traceback when Keel crashed; over the remote
+  connector data.args.client names the app); remote connector sign-ins: `connector_registered`,
+  `connector_sign_in` (data.code), `connector_approved` / `connector_denied`, `connector_connected`,
+  `connector_revoked`, `share_started` / `share_stopped` (`keel share`); dashboard
   `POST|PUT|DELETE /api/...` with status, `request_failed` (500 with traceback);
   `command_failed` (CLI); `uncaught_exception`, `thread_exception`, Python library warnings
   (event = logger name); `logs_pruned`, `logs_backed_up`, `logs_prune_failed`; `profile_saved`.

@@ -239,6 +239,16 @@ in the dashboard); its agents and tools appear next to the built-in ones. Instal
 your own git login (so private repos just work), and runs and memory stay local. Full spec:
 [docs/agent-packs.md](docs/agent-packs.md).
 
+### Remote connector: Claude on your phone, ChatGPT and always-on assistants
+
+Apps that run in the cloud (Claude's custom connectors on web and mobile, ChatGPT, always-on
+assistants) can connect to Keel over the internet. Each app signs in with your approval: it shows
+a code, you approve the code on the dashboard's Connect page, and you can disconnect any app
+later. On a [cloud server](deploy/README.md) it is always on; on your own computer run
+`keel share` (Tailscale Funnel or a Cloudflare tunnel). Details:
+[docs/remote-connector.md](docs/remote-connector.md). Where this is heading:
+[docs/roadmap.md](docs/roadmap.md).
+
 ### Extensions
 
 Python code that changes Keel itself (extra MCP tools, dashboard pages, bundled agents and tools,
@@ -430,6 +440,7 @@ Data isn't copied between them. The skills themselves stay as markdown files in 
 | `KEEL_LOG_FOLDER_RETENTION` | — | per-folder days, e.g. `tools=30,errors=365,agents/blog-agent=180` |
 | `KEEL_LOG_ARCHIVE_DAYS` | `365` | days monthly archives are kept (0 = forever) |
 | `KEEL_LOG_BACKUPS` / `KEEL_LOG_BACKUP_DIR` | `10` / `logs/backups` | how many log backups to keep, and where |
+| `KEEL_MCP_TOKEN` / `KEEL_MCP_TOKEN_FILE` | — | private token for the remote connector (apps that can't sign in) |
 | `KEEL_EXTENSIONS` | — | `off` to load no extensions, or extra extension modules to load |
 | `LUMA_API_KEY` | — | for the (stub) Luma publisher |
 
@@ -457,6 +468,8 @@ src/keel/
   store.py         database layer (SQLite or Postgres via SQLAlchemy)
   logs.py          the system log: writing, redaction, search filters, retention, archives, backups
   extensions.py    loads extensions (docs/extensions.md): MCP tools, pages, agents, branding
+  oauth.py         remote connector sign-in: OAuth with the owner's approval (docs/remote-connector.md)
+  share.py         keel share: this computer's connector through a tunnel
   desktop.py       installs the MCP server into Claude Desktop's config
   llm.py           Claude API wrapper (streaming, adaptive thinking, fallbacks)
   review.py        console / auto-approve reviewers
@@ -498,7 +511,9 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [x] Clarity, offer and daily check-in agents; hand-offs + board; shared agent memory
 - [x] Agent Builder + agent packs (agents from separate, private git repos)
 - [x] Your own cloud server (AWS, Google Cloud, DigitalOcean) with HTTPS, password and MCP token
-- [ ] Per-user sign-in (OAuth) on hosted servers, for teams
+- [x] Remote connector: OAuth sign-in with owner approval, per-app access, `keel share` tunnels (docs/remote-connector.md)
+- [ ] Always-on assistant support: "what needs me" feed, capture, per-app permissions (docs/roadmap.md)
+- [ ] Per-person accounts and roles on hosted servers, for teams
 - [x] Tools layer: a standard TOOL.md format (command or http), secrets, effects and confirmations, Tool Builder agent, tools in packs
 - [x] System log: every agent, tool, MCP call and error in one searchable log, a folder per agent and tool, live tail, export, per-folder retention with monthly archives, backups, and the Keel Logs skill
 - [ ] Send log alerts (e.g. errors to Slack or email) and ship logs to an external service (OpenTelemetry)

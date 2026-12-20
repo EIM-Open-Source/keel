@@ -4,9 +4,10 @@ One command creates a small virtual machine on **AWS**, **Google Cloud** or **Di
 installs Keel on it and prints how to connect. You get:
 
 - **The dashboard** at `https://<your-server>/`, behind a password (user `admin`).
-- **The MCP server** at `https://<your-server>/mcp`, behind a secret token, so Claude (web,
-  desktop and phone), Claude Code, Codex, Cursor and ChatGPT can all use the same agents, runs,
-  board and memory. A whole team can share one server.
+- **The MCP server** at `https://<your-server>/mcp`, a remote connector: apps sign in with your
+  approval (OAuth), or use a secret token. Claude (web, desktop and phone), Claude Code, Codex,
+  Cursor, ChatGPT and always-on assistants can all use the same agents, runs, board and memory.
+  See [docs/remote-connector.md](../docs/remote-connector.md).
 - **HTTPS** set up for you. With no domain of your own, the address is `<ip>.sslip.io`, a free
   name that points at your server's IP.
 - Daily backups on the server, and commands to update it, change the token and show the
@@ -71,8 +72,10 @@ Open the dashboard, sign in, and go to **Connect**: it shows the exact steps and
 Claude, Claude Code, Codex, Cursor and ChatGPT with your server's address and token filled in.
 The short version:
 
-- **Claude (web, desktop, phone):** Settings → Connectors → Add custom connector → paste the
-  private connector URL.
+- **Claude (web, desktop, phone), ChatGPT and other assistants:** add a custom connector with
+  `https://<server>/mcp`. The app opens a sign-in page with a code; approve the same code on the
+  dashboard's **Connect** page (or `sudo -u keel keel connector approve <code>` on the server).
+  Apps that can't sign in can use the private connector URL with the token in it.
 - **Claude Code:** `claude mcp add --transport http keel https://<server>/mcp --header "Authorization: Bearer <token>"`
 - **Codex** (`~/.codex/config.toml`): `url = "https://<server>/mcp"` and
   `bearer_token_env_var = "KEEL_TOKEN"`.
@@ -184,15 +187,16 @@ then run `sudo keel-update`.
 ## Security notes
 
 - Anyone with the token can read and change your agents, runs and memory. Treat it (and the
-  connector URL, which contains it) like a password, and rotate it if it leaks.
+  connector URL, which contains it) like a password, and rotate it if it leaks. Prefer signing in
+  (OAuth): each app gets its own access, listed on the Connect page, which you can disconnect alone.
 - The dashboard password and token are generated on the server, stored in `/etc/keel`
   (readable only by root), and never sent anywhere but your terminal.
 - Actions that only make sense on a laptop (editing Claude Desktop's config, opening a browser,
   saving to Downloads) are turned off on a server.
 - Ubuntu installs security updates automatically (unattended-upgrades). Run
   `sudo keel-update` now and then for Keel itself.
-- The MCP server has no per-user accounts yet: everyone you give the token to acts as the same
-  user. Sign-in (OAuth) for teams is on the roadmap.
+- Every app you approve acts as you: Keel has no per-person accounts or permissions yet. See
+  [docs/roadmap.md](../docs/roadmap.md).
 
 ## If something goes wrong
 
@@ -201,7 +205,10 @@ then run `sudo keel-update`.
 - **The browser says the site can't be reached / certificate error**: certificates can take a
   minute on first start. Check ports 80 and 443 are open and DNS points at the server;
   `journalctl -u caddy -n 50` says why.
-- **Claude can't connect**: open `https://<server>/mcp/<token>` in a browser; a page saying
-  "Not Acceptable" or similar means the MCP server is reachable. 401 means the token is wrong.
+- **Claude can't connect**: open `https://<server>/.well-known/oauth-authorization-server` in a
+  browser; JSON means sign-in is reachable. The sign-in page waits until you approve its code on
+  the Connect page; requests expire after 10 minutes. For the token URL, open
+  `https://<server>/mcp/<token>`: "Not Acceptable" or similar means it is reachable, 401 a wrong token.
+  `sudo keel-update` brings an older server's routing up to date.
 - **Start over** on the same server: `sudo bash /opt/keel/deploy/install.sh` is safe
   to re-run and keeps your data, password and token.

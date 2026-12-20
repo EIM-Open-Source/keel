@@ -95,6 +95,9 @@ def _reporter(settings: Settings):
                        "run_id": kwargs.get("run_id") if isinstance(kwargs.get("run_id"), int) else None,
                        "caller": "mcp"}
             args_seen = {k: v for k, v in kwargs.items() if k not in ("content", "files", "value")}
+            client = _connected_client(settings)
+            if client:  # over the remote connector: which app called
+                args_seen = {"client": client, **args_seen}
             try:
                 result = fn(*args, **kwargs)
             except ServiceError as exc:
@@ -118,12 +121,55 @@ def _reporter(settings: Settings):
     return _reported
 
 
-def build_server(settings: Settings | None = None) -> MCPServer:
+def _connected_client(settings: Settings) -> str:
+    """The name of the app calling over the remote connector ("" for stdio and local HTTP)."""
+    try:
+        from mcp.server.auth.middleware.auth_context import get_access_token
+
+        token = get_access_token()
+        if token is None:
+            return ""
+        from .oauth import client_name
+
+        return client_name(settings, token.client_id)
+    except Exception:
+        return ""
+
+
+def build_server(settings: Settings | None = None, public_url: str = "") -> MCPServer:
+    """The MCP server. With ``public_url`` (the remote connector), it also serves OAuth: every
+    request needs a token, and apps sign in with the owner's approval (oauth.py)."""
     service = AgentService(settings, source="mcp")
     _reported = _reporter(service.settings)
     dashboard: dict = {}
     dashboard_lock = threading.Lock()
-    server = MCPServer(name="keel", title=extensions.app_name(), instructions=INSTRUCTIONS, version=__version__)
+    auth_kwargs: dict = {}
+    provider = None
+    if public_url:
+        from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+
+        from .oauth import SCOPE, KeelOAuthProvider
+
+        base = public_url.rstrip("/")
+        provider = KeelOAuthProvider(service.settings, base)
+        auth_kwargs = {
+            "auth_server_provider": provider,
+            "auth": AuthSettings(
+                issuer_url=base,
+                resource_server_url=f"{base}/mcp",
+                client_registration_options=ClientRegistrationOptions(enabled=True, valid_scopes=[SCOPE],
+                                                                      default_scopes=[SCOPE]),
+                revocation_options=RevocationOptions(enabled=True),
+                required_scopes=[SCOPE],
+                validate_token_resource=True,  # refuse tokens issued for another server
+            ),
+        }
+    server = MCPServer(name="keel", title=extensions.app_name(), instructions=INSTRUCTIONS, version=__version__,
+                       **auth_kwargs)
+    if provider is not None:
+        from .oauth import register_routes
+
+        register_routes(server, provider)
 
     # ------------------------------------------------------------------ discovery
     @server.tool()
@@ -529,6 +575,25 @@ def main() -> None:
     settings = Settings()
     start_logging(settings, "mcp")
     build_server(settings).run("stdio")
+
+
+def run_http(settings: Settings, port: int = 8766, public_url: str = "") -> None:
+    """Serve MCP over HTTP on 127.0.0.1. With ``public_url`` it is the remote connector: put HTTPS in
+    front (Caddy on a cloud server, or a tunnel; see `keel share`) and every call needs a token."""
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
+    if public_url:
+        from urllib.parse import urlparse
+
+        public = urlparse(public_url)
+        hosts += [public.netloc, f"{public.hostname}:*"]
+        origins += [f"{public.scheme}://{public.netloc}"]
+    security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
+                                         allowed_origins=origins)
+    build_server(settings, public_url=public_url).run("streamable-http", host="127.0.0.1", port=port,
+                                                      transport_security=security)
 
 
 def start_logging(settings: Settings, process: str) -> None:

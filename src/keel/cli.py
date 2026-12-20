@@ -86,8 +86,16 @@ def cmd_mcp(settings: Settings, args) -> int:
     if args.http:
         import sys
 
-        print(f"MCP server on http://127.0.0.1:{args.port}/mcp (this computer only; Ctrl-C to stop)", file=sys.stderr)
-        build_server(settings).run("streamable-http", host="127.0.0.1", port=args.port)
+        from . import paths
+        from .mcp_server import run_http
+
+        public = (args.public_url or paths.public_url()).rstrip("/")
+        if public:
+            print(f"Remote connector: {public}/mcp (OAuth; serving on 127.0.0.1:{args.port} behind your HTTPS proxy)",
+                  file=sys.stderr)
+        else:
+            print(f"MCP server on http://127.0.0.1:{args.port}/mcp (this computer only; Ctrl-C to stop)", file=sys.stderr)
+        run_http(settings, args.port, public)
     else:
         build_server(settings).run("stdio")
     return 0
@@ -112,6 +120,46 @@ def cmd_db(settings: Settings, _args) -> int:
     safe_url = store.engine.url.render_as_string(hide_password=True)
     print(f"Database: {store.backend}  ({safe_url})")
     print(f"Runs: {len(store.list_runs(limit=100000))}")
+    return 0
+
+
+def cmd_share(settings: Settings, args) -> int:
+    from . import logs
+    from .share import share
+
+    logs.install(settings, "mcp")
+    return share(settings, tunnel=args.tunnel, port=args.port, url=args.url)
+
+
+def cmd_connector(settings: Settings, args) -> int:
+    from . import oauth, paths
+
+    try:
+        if args.connector_cmd == "list":
+            url = paths.public_url() or (paths.share_info() or {}).get("url", "")
+            print(f"Remote connector: {url + '/mcp' if url else 'off (run keel share, or use a cloud server)'}")
+            pending = oauth.pending(settings)
+            if pending:
+                print("\nWaiting for approval:")
+                for p in pending:
+                    print(f"  {p['code']}  {p['client']}  (returns to {p['redirect_host']})")
+            apps = oauth.connected(settings)
+            print("\nConnected apps:" if apps else "\nNo connected apps.")
+            for a in apps:
+                print(f"  {a['name']:<28} last used {a['last_used_at'] or 'never':<26} id {a['client_id']}")
+        elif args.connector_cmd in ("approve", "deny"):
+            r = oauth.decide(settings, args.code, args.connector_cmd == "approve", caller="cli")
+            print(f"✅ {r['client']} {r['status']}.")
+        elif args.connector_cmd == "revoke":
+            match = [a for a in oauth.connected(settings) if args.app in (a["client_id"], a["name"])]
+            if len(match) != 1:
+                raise ValueError(f"{'No' if not match else 'More than one'} connected app matches {args.app!r}; "
+                                 "use the id from `keel connector list`.")
+            r = oauth.revoke(settings, match[0]["client_id"], caller="cli")
+            print(f"✅ {r['name']} disconnected.")
+    except ValueError as exc:
+        print(f"❌ {exc}")
+        return 1
     return 0
 
 
@@ -515,6 +563,8 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser("mcp", help="Run the MCP server on stdio (Claude Desktop starts this for you)")
     mcp.add_argument("--http", action="store_true", help="Serve over HTTP on 127.0.0.1 instead, for tools that connect to a URL")
     mcp.add_argument("--port", type=int, default=8766)
+    mcp.add_argument("--public-url", default="", help="with --http: the HTTPS address in front of it (turns on OAuth "
+                     "sign-in for remote apps; default KEEL_PUBLIC_URL)")
     mcp.set_defaults(func=cmd_mcp)
 
     inst = sub.add_parser("install-desktop", help="Add the MCP server to Claude Desktop's config")
@@ -522,6 +572,24 @@ def build_parser() -> argparse.ArgumentParser:
     inst.set_defaults(func=cmd_install_desktop)
 
     sub.add_parser("db", help="Show which database is in use").set_defaults(func=cmd_db)
+
+    sh = sub.add_parser("share", help="Put this computer's Keel on the internet as a remote connector (OAuth + tunnel)")
+    sh.add_argument("--tunnel", choices=["auto", "tailscale", "cloudflare"], default="auto",
+                    help="auto: Tailscale Funnel if installed, else a Cloudflare quick tunnel")
+    sh.add_argument("--url", default="", help="your own HTTPS tunnel/proxy address forwarding to 127.0.0.1:<port>")
+    sh.add_argument("--port", type=int, default=8766)
+    sh.set_defaults(func=cmd_share)
+
+    con = sub.add_parser("connector", help="Remote connector: approve sign-ins, list and disconnect apps")
+    csub = con.add_subparsers(dest="connector_cmd", required=True)
+    csub.add_parser("list", help="Sign-ins waiting for approval, and connected apps")
+    c = csub.add_parser("approve", help="Approve a sign-in by the code on its sign-in page")
+    c.add_argument("code")
+    c = csub.add_parser("deny", help="Refuse a sign-in")
+    c.add_argument("code")
+    c = csub.add_parser("revoke", help="Disconnect an app (its tokens stop working at once)")
+    c.add_argument("app", help="the app's name or id (keel connector list)")
+    con.set_defaults(func=cmd_connector)
     sub.add_parser("extensions", help="Show installed extensions (packages that add to Keel)").set_defaults(func=cmd_extensions)
     p.add_argument("--version", action="version", version=f"keel {__import__('keel').__version__}")
 

@@ -337,6 +337,55 @@ async function openRunDoc(run, name, version, mode = "preview") {
   };
 }
 
+// ---------------------------------------------------------------- remote connector (OAuth sign-ins)
+async function renderConnector() {
+  const el = $("#connector-panel");
+  if (!el) { clearInterval(state.connTimer); state.connTimer = null; return; }
+  let c;
+  try { c = await api("/api/connector"); } catch { return; }
+  const pending = c.pending.map((p) => `
+    <div class="conn-request">
+      <div><span class="conn-code">${esc(p.code)}</span> <strong>${esc(p.client)}</strong> wants to connect
+        <div class="muted small">It will return to ${esc(p.redirect_host)}. Only approve if this code matches the one on the sign-in page you just opened.</div></div>
+      <div><button class="btn primary small" onclick="connectorDecide('${esc(p.code)}', true)">Approve</button>
+        <button class="btn small" onclick="connectorDecide('${esc(p.code)}', false)">Deny</button></div>
+    </div>`).join("");
+  const rows = c.connected.map((a) => `<tr><td><strong>${esc(a.name)}</strong><div class="muted small">${esc(a.redirect_hosts.join(", "))}</div></td>
+      <td class="small">${esc((a.approved_at || "").slice(0, 16).replace("T", " "))}</td>
+      <td class="small">${esc((a.last_used_at || "—").slice(0, 16).replace("T", " "))}</td>
+      <td><button class="btn small" onclick="connectorRevoke('${esc(a.client_id)}', '${esc(a.name)}')">Disconnect</button></td></tr>`).join("");
+  el.innerHTML = `
+    <h3>Remote connector — apps that connect over the internet</h3>
+    ${c.public_url
+      ? `<p>Connector URL: <code>${esc(c.mcp_url)}</code> <button class="btn small" onclick="copyText(this, '${esc(c.mcp_url)}')">Copy</button></p>
+         <p class="muted small">Add it as a custom connector in Claude (Settings → Connectors), ChatGPT or another assistant. The app opens a sign-in page with a code; approve that code here.</p>`
+      : `<p class="muted small">Not on the internet right now. On a cloud server it is always on; on this computer run <code>keel share</code> (see docs/remote-connector.md).</p>`}
+    ${pending ? `<h4>Waiting for you</h4>${pending}` : ""}
+    ${rows ? `<h4>Connected apps</h4><table class="runs-table"><thead><tr><th>App</th><th>Approved</th><th>Last used</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+      : (c.public_url ? `<p class="muted small">No apps connected yet.</p>` : "")}`;
+}
+
+function startConnectorPanel() {
+  clearInterval(state.connTimer);
+  renderConnector();
+  state.connTimer = setInterval(renderConnector, 4000);
+}
+
+window.connectorDecide = async (code, approve) => {
+  try {
+    const r = await api("/api/connector/decide", { method: "POST", body: { code, approve } });
+    toast(approve ? `Approved ${r.client} — it is connecting now` : `Denied ${r.client}`);
+  } catch (e) { toast(e.message, true); }
+  renderConnector();
+};
+
+window.connectorRevoke = async (clientId, name) => {
+  if (!confirm(`Disconnect ${name}? It will need your approval to connect again.`)) return;
+  try { await api("/api/connector/revoke", { method: "POST", body: { client_id: clientId } }); toast(`${name} disconnected`); }
+  catch (e) { toast(e.message, true); }
+  renderConnector();
+};
+
 function viewServerConnect(info) {
   const secret = (v) => `<span class="secret" data-v="${esc(v)}">••••••••••••</span> <button class="btn small" onclick="revealSecret(this)">Show</button>`;
   const codex = `[mcp_servers.keel]\nurl = "${info.mcp_url}"\nbearer_token_env_var = "KEEL_TOKEN"`;
@@ -344,21 +393,26 @@ function viewServerConnect(info) {
   const dl = state.skills.map((s) => dlLink(s.name, `⬇ ${esc(s.name)}.zip`, "btn small")).join(" ");
   $("#main").innerHTML = `
     <h1>Connect AI apps to this server</h1>
-    <p class="muted" style="max-width:840px">This Keel server runs at <code>${esc(info.public_url)}</code>. Every app you connect shares the same agents, tools, runs, board and memory.
-      The token is like a password: anyone with it can use and change your agents. To change it, run <code>sudo keel-rotate-token</code> on the server.</p>
-    <div class="option"><h3>Token</h3><p>${secret(info.mcp_token)}</p></div>
-    <div class="option"><h3>Claude Desktop / claude.ai <span class="tag">easiest</span></h3>
+    <p class="muted" style="max-width:840px">This Keel server runs at <code>${esc(info.public_url)}</code>. Every app you connect shares the same agents, tools, runs, board and memory.</p>
+    <div class="option" id="connector-panel"></div>
+    <div class="option"><h3>Claude Desktop / claude.ai / Claude mobile <span class="tag">easiest</span></h3>
       <ol><li>Open <strong>Settings → Connectors → Add custom connector</strong>.</li>
-        <li>Name it <em>Keel</em> and paste this URL (it contains the token, so keep it private): <p>${secret(info.connector_url)}</p></li>
+        <li>Name it <em>Keel</em> and paste <code>${esc(info.mcp_url)}</code>.</li>
+        <li>Claude opens a sign-in page with a code. Approve the same code above (this page), and Claude is connected.</li>
         <li>Start a new chat and say <em>“What's on my Keel board?”</em> — see <a href="#/talk">Talk to agents</a>.</li></ol>
-      <p class="muted small">The connector is used from Anthropic's servers, so this works anywhere you use Claude, including the web and mobile apps.</p></div>
+      <p class="muted small">The connector is used from Anthropic's servers, so this works anywhere you use Claude, including the web and mobile apps.
+        Each app you approve is listed above and can be disconnected on its own.</p></div>
+    <div class="option"><h3>Private token (apps without sign-in)</h3>
+      <p>For tools that only take a URL or a fixed token. The token is like a password: anyone with it can use and change your agents. To change it, run <code>sudo keel-rotate-token</code> on the server.</p>
+      <p>Token: ${secret(info.mcp_token)}</p><p>Connector URL with the token in it: ${secret(info.connector_url)}</p></div>
     <div class="option"><h3>Claude Code</h3>
       <pre class="cmd">claude mcp add --transport http keel ${esc(info.mcp_url)} --header "Authorization: Bearer $KEEL_TOKEN"</pre></div>
     <div class="option"><h3>OpenAI Codex</h3><p>Add to <code>~/.codex/config.toml</code> and set <code>KEEL_TOKEN</code> in your shell:</p><pre class="cmd">${esc(codex)}</pre></div>
     <div class="option"><h3>Cursor, VS Code and other MCP clients</h3><pre class="cmd">${esc(json)}</pre>
       <p class="muted small">Tools that only accept a URL can use the private connector URL above instead.</p></div>
-    <div class="option"><h3>ChatGPT</h3><p>Where your ChatGPT plan allows custom MCP connectors (developer mode), add one with the private connector URL above. ChatGPT's support changes often; check its current settings.</p></div>
+    <div class="option"><h3>ChatGPT and other assistants</h3><p>Where the app lets you add a custom MCP connector, add <code>${esc(info.mcp_url)}</code> and approve its sign-in code above. Support changes often; check the app's current settings.</p></div>
     <div class="option"><h3>Skills only (no server)</h3><p>${dl}</p></div>`;
+  startConnectorPanel();
 }
 
 window.revealSecret = (btn) => {
@@ -403,6 +457,8 @@ async function viewDesktop() {
       <p>For people who only want the instructions: download a skill and add it under Settings → Capabilities → Skills. Work stays in the chat (not in your database).</p>
       <p>${dl}</p></div>
 
+    <div class="option" id="connector-panel"></div>
+
     <div class="option"><h3>Other AI tools (MCP)</h3>
       <p>The agents are an <strong>MCP server</strong>, the open standard many AI tools use to connect to tools and data, so Claude Desktop isn't the only option.
         Every app shares the same agents, tools, runs, board and memory on this computer.</p>
@@ -412,13 +468,14 @@ async function viewDesktop() {
         <li><strong>Cursor, VS Code, Windsurf and other MCP clients</strong> — add the same entry as Claude Desktop (JSON below) to that tool's MCP settings.
           <details><summary class="muted">Show JSON</summary><pre class="cmd">${esc(info.snippet)}</pre></details></li>
         <li><strong>Tools that connect to a URL</strong> — ${info.app_mode ? "from a developer checkout, run" : "run"} <code>keel mcp --http</code> and point them at <code>http://127.0.0.1:8766/mcp</code> (this computer only).</li>
-        <li><strong>ChatGPT</strong> — ChatGPT connects to MCP servers on the internet, not on your computer, so it needs a hosted version of these agents with a login. That's a separate step we haven't built yet.</li>
+        <li><strong>ChatGPT, the Claude mobile app and always-on assistants</strong> — these connect from the internet, not from your computer. Use the remote connector above: <code>keel share</code> on this computer, or your own cloud server.</li>
       </ul>
       <p class="muted small">Other tools don't load the Claude skills on their own, but the server gives them each agent's instructions and stages, so they follow the same steps. How well they do depends on the model.</p>
     </div>
 
     <div class="option"><h3>Then: connect your tools</h3>
       <p>Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…). The agents ask before publishing anything.</p></div>`;
+  startConnectorPanel();
 }
 
 // ---------------------------------------------------------------- talking to agents (the Claude guide)
@@ -802,8 +859,8 @@ window.restartClaude = async () => {
   catch (e) { toast(e.message, true); }
 };
 
-window.copyText = async (btn) => {
-  const text = btn.parentElement.querySelector("q").textContent;
+window.copyText = async (btn, value) => {
+  const text = value ?? btn.parentElement.querySelector("q").textContent;
   try { await navigator.clipboard.writeText(text); toast("Copied — paste it into Claude"); }
   catch { toast("Select the text and copy it"); }
 };
@@ -1231,6 +1288,7 @@ async function route() {
   state.lastHash = location.hash;
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
   if (parts[0] !== "logs") { clearInterval(state.logTimer); state.logTimer = null; }
+  if (parts[0] !== "desktop") { clearInterval(state.connTimer); state.connTimer = null; }
   try {
     if (parts[0] === "skill") await viewSkill(parts[1], parts[2] ? decodeURIComponent(parts.slice(2).join("/")) : undefined);
     else if (parts[0] === "runs") await viewRuns(parts[1]);

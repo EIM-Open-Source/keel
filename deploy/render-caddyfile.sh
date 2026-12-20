@@ -4,9 +4,10 @@
 # <site-address> is a domain (HTTPS via Let's Encrypt/ZeroSSL) or e.g. http://localhost:8080 for tests.
 #
 # Routes:
-#   /mcp/<token>                    MCP for tools that only take a URL (Claude/ChatGPT connectors)
-#   /mcp  + Authorization: Bearer   MCP for Claude Code, Codex, Cursor...
-#   /mcp  otherwise                 401
+#   /mcp/<token>                    MCP for tools that only take a URL (sent on with the token as a bearer)
+#   /mcp, OAuth paths               Keel's MCP server, which checks every token itself: the private token,
+#                                   or one an app got by signing in with the owner's approval (OAuth)
+#   other /.well-known/*            404
 #   everything else                 the dashboard, behind a password (user "admin")
 set -euo pipefail
 SITE=$1 TOKEN=$2 HASH=$3 EMAIL=${4:-}
@@ -20,33 +21,27 @@ cat <<CADDY
 $SITE {
 	encode gzip
 
-	# AI connectors probe for OAuth here; say "none" instead of asking for the dashboard password.
-	handle /.well-known/* {
-		respond 404
-	}
-
 	@mcp_url path /mcp/$TOKEN /mcp/$TOKEN/*
 	handle @mcp_url {
 		rewrite * /mcp
 		reverse_proxy 127.0.0.1:8766 {
 			header_up Host 127.0.0.1:8766
+			header_up Authorization "Bearer $TOKEN"
 			flush_interval -1
 		}
 	}
 
-	@mcp_bearer {
-		path /mcp /mcp/*
-		header Authorization "Bearer $TOKEN"
-	}
-	handle @mcp_bearer {
+	# The MCP endpoint and OAuth sign-in (discovery, registration, approval page, tokens).
+	@mcp path /mcp /mcp/* /authorize /token /register /revoke /oauth/* /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource*
+	handle @mcp {
 		reverse_proxy 127.0.0.1:8766 {
 			header_up Host 127.0.0.1:8766
 			flush_interval -1
 		}
 	}
 
-	handle /mcp* {
-		respond "Unauthorized: add Authorization: Bearer <token>, or use the private connector URL" 401
+	handle /.well-known/* {
+		respond 404
 	}
 
 	handle {

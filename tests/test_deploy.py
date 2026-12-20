@@ -49,14 +49,19 @@ def test_caddyfile_protects_dashboard_and_mcp():
     cf = r.stdout
     assert "email me@example.com" in cf and cf.count("agents.example.com {") == 1
     assert f"path /mcp/{TOKEN} /mcp/{TOKEN}/*" in cf
-    assert f'header Authorization "Bearer {TOKEN}"' in cf
     assert "basic_auth" in cf and "admin $2a$14$hash" in cf
-    assert "respond 404" in cf  # /.well-known: no OAuth, no password prompt
-    # every route without the token ends in a 401 or the password
-    assert re.search(r"handle /mcp\* \{\s+respond .* 401", cf)
+    assert "respond 404" in cf  # other /.well-known: no password prompt
+    # MCP and OAuth go to Keel's MCP server, which checks every token itself (tests/test_remote_connector.py)
+    assert re.search(r"@mcp path /mcp /mcp/\* /authorize /token /register /revoke /oauth/\*", cf)
+    assert f'header_up Authorization "Bearer {TOKEN}"' in cf
+    # everything else asks for the dashboard password
+    assert re.search(r"handle \{\s+basic_auth", cf)
     if shutil.which("caddy"):
         f = DEPLOY.parent / ".pytest-Caddyfile"
         try:
+            version = subprocess.run(["caddy", "version"], capture_output=True, text=True).stdout
+            if re.match(r"v?2\.[0-7]\.", version):  # basic_auth was called basicauth before Caddy 2.8
+                cf = cf.replace("basic_auth", "basicauth")
             f.write_text(cf.replace("agents.example.com", "http://localhost:18080"))
             assert subprocess.run(["caddy", "validate", "--config", str(f), "--adapter", "caddyfile"],
                                   capture_output=True).returncode == 0

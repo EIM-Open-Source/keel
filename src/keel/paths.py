@@ -126,6 +126,34 @@ def server_mode() -> bool:
     return bool(public_url())
 
 
+def share_file() -> Path:
+    """Written by `keel share` while it runs: the public address of this computer's remote connector."""
+    return home() / "data" / "share.json"
+
+
+def share_info() -> dict | None:
+    import json
+
+    try:
+        info = json.loads(share_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    try:
+        pid = int(info.get("pid", 0))
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    if platform.system() != "Windows":  # (on Windows os.kill would end the process, so skip the check)
+        try:  # only while the `keel share` process is alive
+            os.kill(pid, 0)
+        except PermissionError:
+            pass  # alive, run by another user
+        except (OSError, OverflowError):
+            return None
+    return info
+
+
 def open_url(url: str) -> bool:
     """Open a URL in the default browser without touching our stdout (the MCP channel)."""
     import subprocess

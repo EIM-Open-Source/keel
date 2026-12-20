@@ -45,7 +45,12 @@
   `pyproject.toml` and `keel/__init__.py` (a test checks they match).
 - Agents come from several sources: use `settings.skill_sources()` / `discover_agents(...)`,
   not `settings.skills_dir` alone, when listing agents (tools: `settings.tool_sources()`).
-- Cloud servers (`deploy/`): Caddy does HTTPS, the dashboard password and the MCP token; the
+- Remote connector (`oauth.py`, `share.py`, spec in docs/remote-connector.md): no app gets a
+  token without the owner approving its sign-in code; keep tokens hashed (`oauth_*` tables in
+  store.py) and never log or show a token. `keel share` passes the public URL to `run_http`; it
+  must not set `KEEL_PUBLIC_URL` (that is server mode). Ideas for what comes next are in
+  docs/roadmap.md; keep it current when one ships.
+- Cloud servers (`deploy/`): Caddy does HTTPS and the dashboard password, Keel's MCP server checks tokens (oauth.py); the
   Python servers stay on 127.0.0.1. `KEEL_PUBLIC_URL` turns on server mode: anything
   that touches the local machine (Claude Desktop config, opening browsers, ~/Downloads) must call
   `_local_only` in `web/server.py`. Deploy scripts must keep working on macOS's bash 3.2 and

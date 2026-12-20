@@ -294,3 +294,8 @@ tr.clickable:hover td { background: var(--bg); }
 .folders-table tr.empty-folder td { color: var(--muted); }
 .folders-table ul.day-files { columns: 3; column-gap: 24px; margin: 4px 0 4px 24px; }
 .folders-table ul.day-files li { break-inside: avoid; display: flex; gap: 8px; }
+
+/* remote connector */
+.conn-request { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 14px; margin: 8px 0;
+  border: 1px solid var(--accent); background: var(--accent-soft); border-radius: var(--radius); }
+.conn-code { font: 700 18px var(--mono); letter-spacing: 2px; margin-right: 6px; }

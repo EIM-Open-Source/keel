@@ -4,6 +4,18 @@ Keel follows [semantic versioning](https://semver.org/). Until 1.0, a minor vers
 change the extension hooks, the MCP tools or the database; a patch version never does.
 Releases are tagged `vX.Y.Z`, and CI attaches the `.mcpb` and Mac app to each one.
 
+## Unreleased
+
+- Remote connector: Keel's MCP server is its own OAuth server. Apps (Claude custom connectors,
+  ChatGPT, always-on assistants) sign in with the owner's approval of a short code, in the
+  dashboard's Connect page, the `keel share` terminal or `keel connector approve`. Per-app
+  access that can be disconnected; tokens stored hashed; every MCP call logs which app made it.
+  The private token URL keeps working. docs/remote-connector.md.
+- `keel share`: this computer's connector on the internet through Tailscale Funnel, a Cloudflare
+  quick tunnel or your own proxy. `keel mcp --http --public-url`.
+- Cloud servers: Caddy routes sign-in paths to Keel (`sudo keel-update` to pick it up).
+- docs/roadmap.md: where Keel is heading with always-on assistants.
+
 ## 0.1.0 — 2026-12-20
 
 First tagged release.

@@ -164,6 +164,44 @@ logs = Table(
 
 LOG_COLUMNS = [c.name for c in logs.columns]
 
+# Remote connector (oauth.py): apps that connect to Keel's MCP server over the internet.
+oauth_clients = Table(
+    "oauth_clients",
+    metadata,
+    Column("client_id", String(100), primary_key=True),
+    Column("name", String(200), nullable=False, default=""),
+    Column("info", Text, nullable=False),  # the registration (JSON); holds no secret Keel relies on
+    Column("approved_at", DateTime(timezone=True), nullable=True),  # set the first time the owner approves it
+    Column("last_used_at", DateTime(timezone=True), nullable=True),
+    Column("revoked_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+# Sign-in requests waiting for the owner to approve them in the dashboard or with `keel connector`.
+oauth_requests = Table(
+    "oauth_requests",
+    metadata,
+    Column("id", String(64), primary_key=True),  # random; in the approval page's URL
+    Column("code", String(12), nullable=False, index=True),  # short code the owner compares, e.g. K7Q-2MX
+    Column("client_id", String(100), nullable=False),
+    Column("params", Text, nullable=False),  # JSON: redirect_uri, state, code_challenge, scopes, resource
+    Column("status", String(20), nullable=False, default="pending"),  # pending | approved | denied | done
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+)
+
+# Authorization codes, access and refresh tokens. Only a SHA-256 of each token is stored.
+oauth_tokens = Table(
+    "oauth_tokens",
+    metadata,
+    Column("token_hash", String(64), primary_key=True),
+    Column("kind", String(10), nullable=False),  # code | access | refresh
+    Column("client_id", String(100), nullable=False, index=True),
+    Column("data", Text, nullable=False),  # JSON: scopes, redirect_uri, code_challenge, resource ...
+    Column("expires_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -405,6 +443,104 @@ class Store:
         d = dict(row)
         d["created_at"], d["updated_at"] = _iso(d["created_at"]), _iso(d["updated_at"])
         return d
+
+    # ------------------------------------------------------------------ remote connector (OAuth)
+    def oauth_save_client(self, client_id: str, name: str, info: str) -> None:
+        with self.engine.begin() as conn:
+            if conn.execute(select(oauth_clients.c.client_id).where(oauth_clients.c.client_id == client_id)).first():
+                conn.execute(update(oauth_clients).where(oauth_clients.c.client_id == client_id).values(name=name, info=info))
+            else:
+                conn.execute(insert(oauth_clients).values(client_id=client_id, name=name, info=info, created_at=_now()))
+
+    def oauth_get_client(self, client_id: str) -> dict | None:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(oauth_clients).where(oauth_clients.c.client_id == client_id)).mappings().first()
+        return self._oauth_client_dict(row) if row else None
+
+    def oauth_list_clients(self, include_unapproved: bool = False) -> list[dict]:
+        q = select(oauth_clients).where(oauth_clients.c.revoked_at.is_(None)).order_by(oauth_clients.c.created_at.desc())
+        if not include_unapproved:
+            q = q.where(oauth_clients.c.approved_at.is_not(None))
+        with self.engine.connect() as conn:
+            return [self._oauth_client_dict(r) for r in conn.execute(q).mappings()]
+
+    def oauth_update_client(self, client_id: str, **values) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(update(oauth_clients).where(oauth_clients.c.client_id == client_id).values(**values))
+
+    def oauth_revoke_client(self, client_id: str) -> bool:
+        with self.engine.begin() as conn:
+            n = conn.execute(update(oauth_clients).where(oauth_clients.c.client_id == client_id,
+                                                         oauth_clients.c.revoked_at.is_(None))
+                             .values(revoked_at=_now())).rowcount
+            conn.execute(delete(oauth_tokens).where(oauth_tokens.c.client_id == client_id))
+            conn.execute(update(oauth_requests).where(oauth_requests.c.client_id == client_id,
+                                                      oauth_requests.c.status == "pending").values(status="denied"))
+        return bool(n)
+
+    @staticmethod
+    def _oauth_client_dict(row) -> dict:
+        d = dict(row)
+        for k in ("approved_at", "last_used_at", "revoked_at", "created_at"):
+            d[k] = _iso(d[k])
+        return d
+
+    def oauth_create_request(self, request_id: str, code: str, client_id: str, params: str, expires_at: datetime) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(insert(oauth_requests).values(id=request_id, code=code, client_id=client_id, params=params,
+                                                       status="pending", created_at=_now(), expires_at=expires_at))
+
+    def oauth_get_request(self, request_id: str) -> dict | None:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(oauth_requests).where(oauth_requests.c.id == request_id)).mappings().first()
+        return self._oauth_request_dict(row) if row else None
+
+    def oauth_list_requests(self, status: str = "pending") -> list[dict]:
+        q = (select(oauth_requests, oauth_clients.c.name)
+             .join(oauth_clients, oauth_clients.c.client_id == oauth_requests.c.client_id)
+             .where(oauth_requests.c.status == status, oauth_requests.c.expires_at > _now())
+             .order_by(oauth_requests.c.created_at.desc()))
+        with self.engine.connect() as conn:
+            return [self._oauth_request_dict(r) for r in conn.execute(q).mappings()]
+
+    def oauth_set_request_status(self, request_id: str, status: str, only_from: str | None = None) -> bool:
+        """Change a request's status; with ``only_from``, only if it currently has that status (atomic)."""
+        q = update(oauth_requests).where(oauth_requests.c.id == request_id)
+        if only_from:
+            q = q.where(oauth_requests.c.status == only_from)
+        with self.engine.begin() as conn:
+            return bool(conn.execute(q.values(status=status)).rowcount)
+
+    def oauth_delete_expired(self) -> None:
+        now = _now()
+        with self.engine.begin() as conn:
+            conn.execute(delete(oauth_requests).where(oauth_requests.c.expires_at < now))
+            conn.execute(delete(oauth_tokens).where(oauth_tokens.c.expires_at < now))
+
+    @staticmethod
+    def _oauth_request_dict(row) -> dict:
+        d = dict(row)
+        for k in ("created_at", "expires_at"):
+            d[k] = _iso(d[k])
+        return d
+
+    def oauth_put_token(self, token_hash: str, kind: str, client_id: str, data: str, expires_at: datetime | None) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(insert(oauth_tokens).values(token_hash=token_hash, kind=kind, client_id=client_id, data=data,
+                                                     expires_at=expires_at, created_at=_now()))
+
+    def oauth_get_token(self, token_hash: str, kind: str) -> dict | None:
+        q = (select(oauth_tokens).join(oauth_clients, oauth_clients.c.client_id == oauth_tokens.c.client_id)
+             .where(oauth_tokens.c.token_hash == token_hash, oauth_tokens.c.kind == kind,
+                    oauth_clients.c.revoked_at.is_(None),
+                    or_(oauth_tokens.c.expires_at.is_(None), oauth_tokens.c.expires_at > _now())))
+        with self.engine.connect() as conn:
+            row = conn.execute(q).mappings().first()
+        return dict(row) if row else None
+
+    def oauth_delete_token(self, token_hash: str) -> bool:
+        with self.engine.begin() as conn:
+            return bool(conn.execute(delete(oauth_tokens).where(oauth_tokens.c.token_hash == token_hash)).rowcount)
 
     # ------------------------------------------------------------------ tools
     def log_tool_run(self, tool: str, source: str, caller: str, ok: bool, inputs: str, summary: str,

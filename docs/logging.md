@@ -18,7 +18,7 @@ lines out for a report. Code: `src/keel/logs.py`; storage: the `logs` table in `
 | `web` | every change made in the dashboard (`POST /api/...`) and every failed request |
 | `cli` | `command_failed` |
 | `llm` | `stage_generated` / `stage_generation_failed` when Keel calls Claude itself (`keel run`) |
-| `system` | `server_started`, `extension_loaded`, `extension_failed`, `uncaught_exception`, `thread_exception`, Python warnings and errors from libraries, `logs_pruned`, `logs_backed_up`, `profile_saved` |
+| `system` | `server_started`, `extension_loaded`, `extension_failed`, remote connector sign-ins (`connector_*`, `share_started`), `uncaught_exception`, `thread_exception`, Python warnings and errors from libraries, `logs_pruned`, `logs_backed_up`, `profile_saved` |
 
 Each line has:
 
