@@ -43,6 +43,7 @@ def server_entry(settings: Settings | None = None) -> dict:
             "BUSINESS_AGENTS_SKILLS_DIR": str(settings.skills_dir),
             "BUSINESS_AGENTS_CONTEXT_DIR": str(settings.context_dir),
             "BUSINESS_AGENTS_RUNS_DIR": str(settings.runs_dir),
+            "BUSINESS_AGENTS_PACKS_DIR": str(settings.packs_dir),
         },
     }
 

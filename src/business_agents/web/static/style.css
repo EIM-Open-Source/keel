@@ -181,3 +181,13 @@ a.bcard:hover { border-color: var(--accent); }
 .mcoll > p { margin: 0 0 8px; }
 .mitems { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .mitems li { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; font-size: 13.5px; border-top: 1px solid var(--line); padding-top: 6px; }
+
+/* packs */
+.row-form { display: flex; gap: 8px; }
+.row-form input { flex: 1; }
+.grid-form { display: grid; grid-template-columns: repeat(2, minmax(200px, 1fr)); gap: 10px; align-items: end; max-width: 760px; }
+.grid-form label, dialog label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.row-form input, .grid-form input, dialog select { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--ink); }
+a.chip { text-decoration: none; }
+.side-packs-link { color: var(--blue) !important; }
+dialog select { width: 100%; max-width: 100%; }

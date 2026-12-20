@@ -53,14 +53,21 @@ def _dump_skill_md(meta: dict, body: str) -> str:
     return f"---\n{front}\n---\n\n{body.strip()}\n"
 
 
-def skill_summary(folder: Path) -> dict:
+def _prefix(source: str) -> str:
+    """File paths in the API: "blog-agent/SKILL.md" for local skills, "@acme-agents/acme-x/SKILL.md" for packs."""
+    return "" if source == "local" else f"@{source}/"
+
+
+def skill_summary(folder: Path, source: str = "local") -> dict:
     meta, _ = parse_frontmatter((folder / "SKILL.md").read_text(encoding="utf-8"))
+    pre = _prefix(source)
     info = {
         "name": folder.name,
         "title": (meta.get("agent") or {}).get("title") or folder.name.replace("-", " ").title(),
         "description": meta.get("description", ""),
         "is_agent": bool(meta.get("agent")),
-        "file": f"{folder.name}/SKILL.md",
+        "source": source,
+        "file": f"{pre}{folder.name}/SKILL.md",
         "stages": [],
         "error": None,
     }
@@ -72,7 +79,7 @@ def skill_summary(folder: Path) -> dict:
                 for f in sorted((folder / "stages").glob("*.md"))
             }
             info["stages"] = [
-                {"name": s.name, "title": s.title, "output": s.output, "file": f"{folder.name}/stages/{stage_files[s.name]}"}
+                {"name": s.name, "title": s.title, "output": s.output, "file": f"{pre}{folder.name}/stages/{stage_files[s.name]}"}
                 for s in skill.stages
             ]
         except Exception as exc:  # show broken skills in the UI instead of hiding them
@@ -130,46 +137,68 @@ class Api:
         self.runs_dir = settings.runs_dir
         self.service = AgentService(settings, source="ui")
 
+    def _sources(self) -> dict[str, Path]:
+        return dict(self.settings.skill_sources())
+
+    def _resolve(self, rel: str) -> tuple[str, Path, Path]:
+        """API file path -> (source, that source's skills dir, absolute file path)."""
+        source, rest = "local", rel
+        if rel.startswith("@"):
+            source, _, rest = rel[1:].partition("/")
+        base = self._sources().get(source)
+        if base is None:
+            raise ApiError(f"No agent pack named {source}", HTTPStatus.NOT_FOUND)
+        return source, base, _within(base, rest)
+
     def _skill_folder(self, name: str) -> Path:
         if not NAME_RE.match(name):
             raise ApiError("Invalid skill name")
-        folder = self.skills_dir / name
-        if not (folder / "SKILL.md").exists():
-            raise ApiError(f"No skill named {name}", HTTPStatus.NOT_FOUND)
-        return folder
+        for _source, base in self.settings.skill_sources():
+            if (base / name / "SKILL.md").exists():
+                return base / name
+        raise ApiError(f"No skill named {name}", HTTPStatus.NOT_FOUND)
 
     def list_skills(self) -> dict:
-        skills = [skill_summary(p.parent) for p in sorted(self.skills_dir.glob("*/SKILL.md"))]
+        seen, skills = set(), []
+        for source, base in self.settings.skill_sources():
+            for p in sorted(base.glob("*/SKILL.md")):
+                if p.parent.name in seen or p.parent.name.startswith("_"):
+                    continue
+                seen.add(p.parent.name)
+                skills.append(skill_summary(p.parent, source))
         return {"skills": skills, "skills_dir": str(self.skills_dir)}
 
     def read_skill_file(self, rel: str) -> dict:
-        path = _within(self.skills_dir, rel)
+        _, _, path = self._resolve(rel)
         if not path.is_file():
             raise ApiError("File not found", HTTPStatus.NOT_FOUND)
         return {"path": rel, "content": path.read_text(encoding="utf-8")}
 
     def write_skill_file(self, rel: str, content: str) -> dict:
-        path = _within(self.skills_dir, rel)
+        source, _, path = self._resolve(rel)
         if not path.is_file():
             raise ApiError("File not found", HTTPStatus.NOT_FOUND)
         validate_skill_file(path, content)
         skill_folder = path.parent if path.name == "SKILL.md" else path.parent.parent
         backup = path.read_text(encoding="utf-8")
         path.write_text(content if content.endswith("\n") else content + "\n", encoding="utf-8")
-        summary = skill_summary(skill_folder)
+        summary = skill_summary(skill_folder, source)
         if summary["error"]:  # e.g. a stage listed in SKILL.md no longer exists: undo
             path.write_text(backup, encoding="utf-8")
             raise ApiError(f"Not saved: {summary['error']}")
         return {"saved": rel, "skill": summary}
 
-    def create_agent(self, name: str, title: str, description: str) -> dict:
+    def create_agent(self, name: str, title: str, description: str, destination: str = "local") -> dict:
         if not NAME_RE.match(name or ""):
             raise ApiError("Name must be lowercase words separated by hyphens, e.g. newsletter-agent")
         if not description:
             raise ApiError("A description is required")
-        folder = self.skills_dir / name
-        if folder.exists():
+        base = self._sources().get(destination or "local")
+        if base is None:
+            raise ApiError(f"No agent pack named {destination}")
+        if any((b / name).exists() for _, b in self.settings.skill_sources()):
             raise ApiError(f"{name} already exists")
+        folder = base / name
         template = self.skills_dir.parent / "templates" / "agent"
         if not template.is_dir():
             raise ApiError(f"Agent template not found at {template}", HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -179,7 +208,7 @@ class Api:
         meta["agent"]["title"] = title or name
         body = body.replace("# My New Agent", f"# {title or name}", 1)
         (folder / "SKILL.md").write_text(_dump_skill_md(meta, body), encoding="utf-8")
-        return {"skill": skill_summary(folder)}
+        return {"skill": skill_summary(folder, destination or "local")}
 
     def add_stage(self, skill: str, name: str, title: str) -> dict:
         folder = self._skill_folder(skill)
@@ -201,7 +230,8 @@ class Api:
         )
         stages.append(name)
         skill_md.write_text(_dump_skill_md(meta, body), encoding="utf-8")
-        return {"skill": skill_summary(folder), "file": f"{skill}/stages/{filename}"}
+        source = next(src for src, b in self.settings.skill_sources() if b / skill == folder)
+        return {"skill": skill_summary(folder, source), "file": f"{_prefix(source)}{skill}/stages/{filename}"}
 
     # -- runs (database) --------------------------------------------------------
     def _guard(self, fn, *args):
@@ -225,6 +255,27 @@ class Api:
         if not content.strip():
             raise ApiError("Document is empty")
         return self._guard(self.service.save_document, run_id, name, content)
+
+    def packs(self) -> dict:
+        return self.service.list_packs()
+
+    def pack_action(self, action: str, body: dict) -> dict:
+        try:
+            if action == "add":
+                return self.service.add_pack(body.get("source", ""))
+            if action == "new":
+                return self.service.new_pack(body.get("path", ""), body.get("name", ""), body.get("title", ""),
+                                             body.get("description", ""), body.get("author", ""), body.get("license") or "Proprietary")
+            name = body.get("name", "")
+            if action == "update":
+                return self.service.update_pack(name)
+            if action == "sync":
+                return self.service.sync_pack(name, body.get("message") or "Update agents")
+            if action == "remove":
+                return self.service.remove_pack(name, bool(body.get("force")))
+        except ServiceError as exc:
+            raise ApiError(str(exc)) from exc
+        raise ApiError("Unknown action", HTTPStatus.NOT_FOUND)
 
     def memory(self) -> dict:
         return self.service.memory_overview()
@@ -382,7 +433,8 @@ def make_handler(api: Api):
                     return self._json(api.write_skill_file(body.get("path", ""), body.get("content", "")))
                 if method == "POST" and path == "/api/agents":
                     b = self._body()
-                    return self._json(api.create_agent(b.get("name", ""), b.get("title", ""), b.get("description", "")), 201)
+                    return self._json(api.create_agent(b.get("name", ""), b.get("title", ""), b.get("description", ""),
+                                                       b.get("destination") or "local"), 201)
                 m = re.fullmatch(r"/api/agents/([^/]+)/stages", path)
                 if method == "POST" and m:
                     b = self._body()
@@ -407,6 +459,11 @@ def make_handler(api: Api):
                     return self._json(api.save_run_document(int(m.group(1)), b.get("name", ""), b.get("content", "")))
                 if method == "GET" and path == "/api/desktop":
                     return self._json(api.desktop_info())
+                if method == "GET" and path == "/api/packs":
+                    return self._json(api.packs())
+                m = re.fullmatch(r"/api/packs/(add|new|update|sync|remove)", path)
+                if method == "POST" and m:
+                    return self._json(api.pack_action(m.group(1), self._body()))
                 if method == "GET" and path == "/api/memory":
                     return self._json(api.memory())
                 m = re.fullmatch(r"/api/memory/(\d+)", path)

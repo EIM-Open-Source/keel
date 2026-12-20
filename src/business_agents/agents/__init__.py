@@ -40,7 +40,7 @@ def on_stage_approved(agent_name: str, stage, output: str, ws, settings) -> list
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(profile + "\n", encoding="utf-8")
         notes.append("✅ Business profile updated (the previous one is saved in this run as business-profile.previous.md)")
-    known = set(discover_agents(settings.skills_dir))
+    known = set(discover_agents(settings.skill_sources()))
     notes += record_handoffs(ws.store, ws.run_id, output, known)
     return notes
 

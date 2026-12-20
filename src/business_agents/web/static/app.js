@@ -123,7 +123,14 @@ function renderSidebar() {
   const link = (s) => `<li><a href="#/skill/${s.name}" data-skill="${s.name}">${esc(s.title)}<small>${s.is_agent ? `${s.stages.length} stages` : "skill"}${s.error ? " · ⚠ error" : ""}</small></a></li>`;
   const o = orchestrator();
   $("#side-top").innerHTML = o ? link(o) : "";
-  $("#side-agents").innerHTML = agents().map(link).join("");
+  const local = agents().filter((a) => a.source === "local");
+  const fromPacks = agents().filter((a) => a.source !== "local");
+  $("#side-agents").innerHTML = local.map(link).join("");
+  const bySource = {};
+  for (const a of fromPacks) (bySource[a.source] ??= []).push(a);
+  $("#side-packs").innerHTML = Object.entries(bySource).map(([src, list]) =>
+    `<div class="side-label">Pack: ${esc(src)}</div><ul>${list.map(link).join("")}</ul>`).join("")
+    + `<ul><li><a href="#/packs" data-nav="packs" class="side-packs-link">⊕ Agent packs<small>bring in agents from other repos</small></a></li></ul>`;
   $("#side-other").innerHTML = others().map(link).join("");
   $("#side-other-label").hidden = others().length === 0;
 }
@@ -199,7 +206,7 @@ function renderDoc(mode) {
   $("#doc").innerHTML = `
     <div class="doc">
       <div class="doc-head">
-        <span class="path">skills/${esc(d.path)}</span>
+        <span class="path">${d.path.startsWith("@") ? `packs/${esc(d.path.slice(1).replace("/", "/skills/"))}` : `skills/${esc(d.path)}`}</span>
         ${state.dirty ? '<span class="dirty-dot" title="Unsaved changes"></span>' : ""}
         <div class="seg"><button class="${mode === "preview" ? "on" : ""}" data-mode="preview">Preview</button><button class="${mode === "edit" ? "on" : ""}" data-mode="edit">Edit</button></div>
         <button class="btn small" id="revert-btn" ${state.dirty ? "" : "disabled"}>Revert</button>
@@ -365,6 +372,69 @@ async function viewDesktop() {
     <div class="option"><h3>Then: connect your tools</h3>
       <p>Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…). The agents ask before publishing anything.</p></div>`;
 }
+
+// ---------------------------------------------------------------- agent packs
+async function viewPacks() {
+  highlightNav("packs");
+  const p = await api("/api/packs");
+  const card = (k) => `
+    <div class="option">
+      <h3>${esc(k.title)} <span class="badge">${esc(k.name)}</span> ${k.version ? `<span class="badge">v${esc(k.version)}</span>` : ""}
+        ${k.license ? `<span class="badge">${esc(k.license)}</span>` : ""} ${k.linked ? `<span class="badge">linked folder</span>` : ""}</h3>
+      ${k.description ? `<p class="muted">${esc(k.description)}</p>` : ""}
+      <p class="small"><code>${esc(k.path)}</code>${k.git ? ` · ${k.git.remote ? `<code>${esc(k.git.remote)}</code>` : "no remote"} · branch ${esc(k.git.branch || "?")}${k.git.changed_files ? ` · <strong>${k.git.changed_files} unsynced change(s)</strong>` : " · in sync locally"}` : " · not a git repo"}</p>
+      <p>${k.agents.length ? k.agents.map((a) => `<a class="chip" href="#/skill/${esc(a)}">${esc(a)}</a>`).join(" ") : `<span class="muted">No agents yet — ask Claude to “build a new agent” and pick this pack.</span>`}</p>
+      <div class="toolbar">
+        ${k.git?.remote ? `<button class="btn small" onclick="packAction('update','${k.name}')">⟳ Pull updates</button>` : ""}
+        ${k.git ? `<button class="btn small" onclick="syncPack('${k.name}')">⇪ Commit & push</button>` : ""}
+        <button class="btn small" onclick="removePack('${k.name}', ${k.linked})">Remove</button>
+      </div>
+    </div>`;
+  $("#main").innerHTML = `
+    <h1>Agent packs</h1>
+    <p class="muted" style="max-width:820px">A pack is a separate git repository of agents — yours, an agency's, or a community one — with an
+      <code>agent-pack.yaml</code> and a <code>skills/</code> folder. Installed packs live in <code>${esc(p.packs_dir)}</code> (kept out of this repository),
+      and their agents appear alongside the built-in ones. Private repositories work: cloning uses this computer's git login.</p>
+    ${p.problems.length ? `<div class="warn">${p.problems.map((x) => `<div>⚠ ${esc(x)}</div>`).join("")}</div>` : ""}
+    ${p.packs.length ? p.packs.map(card).join("") : `<div class="empty" style="margin:16px 0">No packs installed yet.</div>`}
+    <div class="option"><h3>Add a pack</h3>
+      <p class="muted small">A git URL (e.g. <code>git@github.com:acme/acme-agents.git</code>) or a folder on this computer (linked, so edits go straight to that working copy).</p>
+      <form id="add-pack" class="row-form"><input name="source" placeholder="git@github.com:your-org/your-agents.git" required><button class="btn primary">Add pack</button></form>
+    </div>
+    <div class="option"><h3>Create a new pack</h3>
+      <p class="muted small">Makes an empty pack repository you can push to your own GitHub (private is fine), then installs it. Or ask Claude: <em>“Build me a new agent for my agency's pack.”</em></p>
+      <form id="new-pack" class="grid-form">
+        <label>Folder<input name="path" placeholder="~/Code/acme-agents" required></label>
+        <label>Pack name<input name="name" placeholder="acme-agents" required pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+        <label>Title<input name="title" placeholder="Acme Agency Agents"></label>
+        <label>License<input name="license" placeholder="Proprietary"></label>
+        <button class="btn primary">Create pack</button>
+      </form>
+    </div>`;
+  const submit = (id, action) => $(id).onsubmit = async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target));
+    try { const r = await api(`/api/packs/${action}`, { method: "POST", body }); toast(`Added ${r.added.title}`); await loadSkills(); route(); }
+    catch (ex) { toast(ex.message, true); }
+  };
+  submit("#add-pack", "add");
+  submit("#new-pack", "new");
+}
+
+window.packAction = async (action, name, extra = {}) => {
+  try {
+    const r = await api(`/api/packs/${action}`, { method: "POST", body: { name, ...extra } });
+    toast(r.git || r.detail || "Done"); await loadSkills(); route();
+  } catch (e) { toast(e.message, true); }
+};
+window.syncPack = (name) => {
+  const message = prompt("Commit message for the changes in this pack:", "Update agents");
+  if (message !== null) packAction("sync", name, { message });
+};
+window.removePack = (name, linked) => {
+  if (confirm(linked ? `Unlink ${name}? Its folder is left untouched.` : `Remove ${name}? The local clone is deleted (your git remote is not touched).`))
+    packAction("remove", name);
+};
 
 // ---------------------------------------------------------------- memory
 async function viewMemory() {
@@ -563,11 +633,20 @@ function wireDialog(dialog, form, submit) {
   };
 }
 
-window.openNewAgent = () => $("#new-agent-dialog").showModal();
+window.openNewAgent = async () => {
+  const sel = $("#new-agent-dest");
+  try {
+    const { destinations } = await api("/api/packs");
+    sel.innerHTML = destinations.map((d) => `<option value="${esc(d.id)}" title="${esc(d.note)}">${esc(d.id === "local" ? "My agents" : `Pack: ${d.title}`)}</option>`).join("");
+    const hint = () => ($("#new-agent-dest-note").textContent = destinations.find((d) => d.id === sel.value)?.note || "");
+    sel.onchange = hint; hint();
+  } catch { sel.innerHTML = `<option value="local">My agents</option>`; }
+  $("#new-agent-dialog").showModal();
+};
 window.openNewStage = (skill) => { state.stageFor = skill; $("#new-stage-dialog").showModal(); };
 
 wireDialog($("#new-agent-dialog"), $("#new-agent-form"), async (v) => {
-  const { skill } = await api("/api/agents", { method: "POST", body: v });
+  const { skill } = await api("/api/agents", { method: "POST", body: { ...v, destination: v.destination || "local" } });
   await loadSkills();
   toast(`Created ${skill.name}`);
   location.hash = `#/skill/${skill.name}`;
@@ -599,6 +678,7 @@ async function route() {
     else if (parts[0] === "welcome") await viewWelcome();
     else if (parts[0] === "board") await viewBoard();
     else if (parts[0] === "memory") await viewMemory();
+    else if (parts[0] === "packs") await viewPacks();
     else if (parts[0] === "profile") await viewProfile();
     else viewOverview();
   } catch (e) {

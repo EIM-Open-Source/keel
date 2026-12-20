@@ -6,7 +6,7 @@ BIN    := $(VENV)/bin
 PROFILE := context/business-profile.md
 
 .DEFAULT_GOAL := help
-.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down mcpb app-dev app dmg icons clean distclean
+.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down packs pack-add pack-new pack-update mcpb app-dev app dmg icons clean distclean
 
 PG_URL := postgresql+psycopg://agents:agents@localhost:5432/business_agents
 
@@ -109,6 +109,21 @@ db-down: ## Stop the Postgres container and switch back to SQLite (data is kept 
 	-docker compose down
 	@[ -f .env ] && sed -i.bak '/^BUSINESS_AGENTS_DATABASE_URL=/d' .env && rm -f .env.bak || true
 	@echo "Switched back to SQLite. Run 'make install-desktop' again so Claude Desktop follows."
+
+# ---- Agent packs: agents in their own (often private) git repositories -------------
+packs: ## List installed agent packs
+	@$(RUN) pack list
+
+pack-add: ## Install an agent pack: make pack-add URL=git@github.com:org/agents.git (or a folder)
+	@[ -n "$(URL)" ] || { echo 'Usage: make pack-add URL=<git-url-or-folder>'; exit 1; }
+	@$(RUN) pack add "$(URL)"
+
+pack-new: ## Create a new pack repo: make pack-new DIR=~/Code/acme-agents NAME=acme-agents
+	@[ -n "$(DIR)" ] && [ -n "$(NAME)" ] || { echo 'Usage: make pack-new DIR=<folder> NAME=<pack-name>'; exit 1; }
+	@$(RUN) pack new "$(DIR)" --name "$(NAME)"
+
+pack-update: ## Pull the latest version of every installed pack
+	@$(RUN) pack update
 
 # ---- Packaging: things you hand to people who don't use a terminal ------------------
 mcpb: install ## Build the Claude Desktop extension: dist/business-agents-<version>.mcpb (needs Node)

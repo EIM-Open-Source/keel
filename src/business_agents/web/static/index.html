@@ -28,6 +28,7 @@
     <ul id="side-top"></ul>
     <div class="side-label">Specialist agents</div>
     <ul id="side-agents"></ul>
+    <div id="side-packs"></div>
     <div class="side-label" id="side-other-label" hidden>Other skills</div>
     <ul id="side-other"></ul>
   </aside>
@@ -37,7 +38,8 @@
 <dialog id="new-agent-dialog">
   <form method="dialog" id="new-agent-form">
     <h2>New agent</h2>
-    <p class="muted">Creates <code>skills/&lt;name&gt;/</code> from the template with one starter stage.</p>
+    <p class="muted">Creates the agent from the template with one starter stage. Or ask Claude: <em>“Help me build a new agent”</em> — the Agent Builder interviews you and writes it.</p>
+    <label>Save to<select name="destination" id="new-agent-dest"></select><small id="new-agent-dest-note"></small></label>
     <label>Name <small>(lowercase-with-hyphens)</small><input name="name" placeholder="newsletter-agent" required pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
     <label>Title<input name="title" placeholder="Newsletter Agent"></label>
     <label>Description <small>(when should Claude use it?)</small>

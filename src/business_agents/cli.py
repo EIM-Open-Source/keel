@@ -16,8 +16,9 @@ from .workspace import RunWorkspace
 
 
 def cmd_list(settings: Settings, _args) -> int:
-    for agent in discover_agents(settings.skills_dir).values():
-        print(f"{agent.name:<16} {agent.title}")
+    for agent in discover_agents(settings.skill_sources()).values():
+        source = "" if agent.source == "local" else f"  [pack: {agent.source}]"
+        print(f"{agent.name:<16} {agent.title}{source}")
         print(f"{'':<16} stages: {' → '.join(s.name for s in agent.stages)}")
     return 0
 
@@ -26,7 +27,7 @@ def cmd_run(settings: Settings, args) -> int:
     from .llm import ClaudeLLM
     from .pipeline import AgentRunner
 
-    agents = discover_agents(settings.skills_dir)
+    agents = discover_agents(settings.skill_sources())
     if args.agent not in agents:
         print(f"Unknown agent {args.agent!r}. Available: {', '.join(agents)}", file=sys.stderr)
         return 2
@@ -156,6 +157,49 @@ def cmd_package_skills(settings: Settings, args) -> int:
     return 0
 
 
+def cmd_pack(settings: Settings, args) -> int:
+    from .service import AgentService, ServiceError
+
+    svc = AgentService(settings, source="cli")
+    try:
+        if args.pack_cmd == "list":
+            info = svc.list_packs()
+            print(f"Packs folder: {info['packs_dir']}")
+            for p in info["packs"]:
+                git = p["git"] or {}
+                where = git.get("remote") or ("linked folder" if p["linked"] else "local folder")
+                changes = f", {git['changed_files']} unsynced change(s)" if git.get("changed_files") else ""
+                print(f"  {p['name']:<20} {p['title']} — {len(p['agents'])} agent(s) — {where}{changes}")
+                for a in p["agents"]:
+                    print(f"      · {a}")
+            if not info["packs"]:
+                print("  (none) — add one with: business-agents pack add <git-url-or-folder>")
+            for problem in info["problems"]:
+                print(f"  ⚠️ {problem}")
+        elif args.pack_cmd == "add":
+            r = svc.add_pack(args.source)
+            print(f"✅ Added {r['added']['title']} ({r['added']['name']}): {', '.join(r['added']['agents']) or 'no agents yet'}")
+            for problem in r["problems"]:
+                print(f"⚠️ {problem}")
+        elif args.pack_cmd == "update":
+            names = args.names or [p["name"] for p in svc.list_packs()["packs"] if (p["git"] or {}).get("remote")]
+            for name in names:
+                print(f"{name}: {svc.update_pack(name)['git']}")
+        elif args.pack_cmd == "remove":
+            print(svc.remove_pack(args.name, args.force)["detail"])
+        elif args.pack_cmd == "sync":
+            print(svc.sync_pack(args.name, args.message)["detail"])
+        elif args.pack_cmd == "new":
+            r = svc.new_pack(args.path, args.name, args.title, args.description, args.author, args.license)
+            print(f"✅ Created {r['added']['path']} and installed it as pack {args.name!r}.")
+            print("   Next: create a (private) repo, then: git -C <folder> remote add origin <url> && business-agents pack sync "
+                  f"{args.name}")
+    except ServiceError as exc:
+        print(f"❌ {exc}")
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="business-agents", description="Skill-driven AI agents for business work.")
     sub = p.add_subparsers(dest="command", required=True)
@@ -200,6 +244,28 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--port", type=int, default=8765)
     ui.add_argument("--no-browser", action="store_true", help="Don't open a browser tab")
     ui.set_defaults(func=cmd_ui)
+
+    pack = sub.add_parser("pack", help="Agent packs: agents kept in their own (often private) git repositories")
+    psub = pack.add_subparsers(dest="pack_cmd", required=True)
+    psub.add_parser("list", help="Show installed packs and their agents")
+    a = psub.add_parser("add", help="Install a pack from a git URL or a folder")
+    a.add_argument("source", help="git URL (cloned with your git login) or a folder (linked)")
+    u = psub.add_parser("update", help="git pull installed packs")
+    u.add_argument("names", nargs="*", help="Pack names (default: all with a git remote)")
+    r = psub.add_parser("remove", help="Uninstall a pack (a linked folder is only unlinked)")
+    r.add_argument("name")
+    r.add_argument("--force", action="store_true", help="Delete even with uncommitted changes")
+    sy = psub.add_parser("sync", help="Commit, pull and push a pack's changes")
+    sy.add_argument("name")
+    sy.add_argument("-m", "--message", default="Update agents")
+    n = psub.add_parser("new", help="Create a new pack repository and install it")
+    n.add_argument("path", help="Folder to create, e.g. ~/Code/acme-agents")
+    n.add_argument("--name", required=True, help="Pack name, e.g. acme-agents")
+    n.add_argument("--title", default="")
+    n.add_argument("--description", default="")
+    n.add_argument("--author", default="")
+    n.add_argument("--license", default="Proprietary")
+    pack.set_defaults(func=cmd_pack)
 
     pkg = sub.add_parser("package-skills", help="Zip each skill for upload to Claude Desktop / Claude.ai")
     pkg.add_argument("--out", default="dist/skills")

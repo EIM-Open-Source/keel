@@ -65,6 +65,7 @@ class AgentSkill:
     path: Path
     stages: list[Stage] = field(default_factory=list)
     memory: list[MemoryCollection] = field(default_factory=list)
+    source: str = "local"  # "local", or the name of the agent pack it came from
 
     def memory_collection(self, name: str) -> MemoryCollection | None:
         return next((m for m in self.memory if m.collection == name), None)
@@ -127,19 +128,45 @@ def load_skill(path: Path) -> AgentSkill:
     )
 
 
-def discover_agents(skills_dir: Path) -> dict[str, AgentSkill]:
-    """Every skill folder whose SKILL.md declares an ``agent:`` block (folders starting with _ are skipped)."""
+SkillSources = Path | str | list[tuple[str, Path]]
+
+
+def _sources(skills: SkillSources) -> list[tuple[str, Path]]:
+    return [("local", Path(skills))] if isinstance(skills, (str, Path)) else list(skills)
+
+
+def discover_agents(skills: SkillSources, conflicts: list[str] | None = None) -> dict[str, AgentSkill]:
+    """Every skill folder whose SKILL.md declares an ``agent:`` block (folders starting with _ are skipped).
+
+    ``skills`` is one folder, or ``[(source, folder), ...]`` (local skills first, then each agent
+    pack). An agent name already taken by an earlier source is skipped and noted in ``conflicts``.
+    """
     agents: dict[str, AgentSkill] = {}
-    for skill_md in sorted(Path(skills_dir).glob("*/SKILL.md")):
-        folder = skill_md.parent
-        if folder.name.startswith("_"):
-            continue
-        meta, _ = parse_frontmatter(skill_md.read_text(encoding="utf-8"))
-        if meta.get("agent"):
-            agents[folder.name] = load_skill(folder)
+    for source, skills_dir in _sources(skills):
+        for skill_md in sorted(Path(skills_dir).glob("*/SKILL.md")):
+            folder = skill_md.parent
+            if folder.name.startswith("_"):
+                continue
+            meta, _ = parse_frontmatter(skill_md.read_text(encoding="utf-8"))
+            if not meta.get("agent"):
+                continue
+            if folder.name in agents:
+                if conflicts is not None:
+                    conflicts.append(f"{source}: agent {folder.name!r} skipped — the name is already used by {agents[folder.name].source}")
+                continue
+            try:
+                skill = load_skill(folder)
+            except ValueError as exc:
+                if source == "local":
+                    raise
+                if conflicts is not None:  # a broken pack agent must not take everything down
+                    conflicts.append(f"{source}: {exc}")
+                continue
+            skill.source = source
+            agents[folder.name] = skill
     return agents
 
 
-def load_orchestrator_instructions(skills_dir: Path) -> str:
-    _, body = parse_frontmatter((Path(skills_dir) / "business-orchestrator" / "SKILL.md").read_text(encoding="utf-8"))
+def load_orchestrator_instructions(skills: SkillSources) -> str:
+    _, body = parse_frontmatter((_sources(skills)[0][1] / "business-orchestrator" / "SKILL.md").read_text(encoding="utf-8"))
     return body

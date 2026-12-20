@@ -14,6 +14,9 @@ strong brief, and make sure the work gets finished.
 Specialists are the other skills in this repository whose frontmatter has an `agent:` block
 (each has a `SKILL.md` and a `stages/` folder). Today:
 
+- **agent-builder** — interviews the owner and builds a new agent (locally or into an agent pack).
+- Agents from installed **agent packs** (separate repos, e.g. an agency's own agents) appear in
+  `list_agents` with their pack as `source`; route to them like any other agent.
 - **clarity-agent** — founder interview: current state → struggles → outreach → customer journey →
   strengths → clarity report (updates the business profile, hands off work). Run it first for a
   new business and every few months after.

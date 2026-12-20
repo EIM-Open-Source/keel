@@ -34,6 +34,7 @@ class Settings:
       BUSINESS_AGENTS_RUNS_DIR    where `business-agents export` writes markdown copies
                                   (default: ./runs, or <home>/exports in app mode)
       BUSINESS_AGENTS_CONTEXT_DIR business context, e.g. business-profile.md (default: <home>/context)
+      BUSINESS_AGENTS_PACKS_DIR   installed agent packs (default: <home>/packs; see packs.py)
     """
 
     model: str = field(default_factory=lambda: os.environ.get("BUSINESS_AGENTS_MODEL", "claude-opus-5-5"))
@@ -43,6 +44,7 @@ class Settings:
     skills_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_SKILLS_DIR", paths.home() / "skills"))
     runs_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_RUNS_DIR", _default_runs_dir()))
     context_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_CONTEXT_DIR", paths.home() / "context"))
+    packs_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_PACKS_DIR", paths.home() / "packs"))
     database_url: str = field(
         default_factory=lambda: os.environ.get("BUSINESS_AGENTS_DATABASE_URL")
         or f"sqlite:///{paths.home() / 'data' / 'business-agents.db'}"
@@ -58,6 +60,12 @@ class Settings:
                 Path(self.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
             self._store = Store(self.database_url)
         return self._store
+
+    def skill_sources(self) -> list[tuple[str, Path]]:
+        """Where agents come from: local skills first, then every installed agent pack."""
+        from .packs import list_packs
+
+        return [("local", self.skills_dir)] + [(p.name, p.skills_dir) for p in list_packs(self.packs_dir)[0]]
 
     def business_profile(self) -> str:
         """Return the business profile text, or "" if none has been written yet."""

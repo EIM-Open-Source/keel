@@ -20,6 +20,7 @@ def settings(tmp_path):
         skills_dir=SKILLS,
         runs_dir=tmp_path / "runs",
         context_dir=tmp_path / "ctx",
+        packs_dir=tmp_path / "packs",
         database_url=f"sqlite:///{tmp_path / 'test.db'}",
     )
 

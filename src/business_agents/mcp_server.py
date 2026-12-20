@@ -46,6 +46,11 @@ Agents work in parallel and report back through the board:
   automatically, and a ```business-profile block updates the business profile.
 - New business? Suggest the clarity-agent interview first. Daily: the daily-check-in.
 
+New agents: the agent-builder agent designs, writes and installs them. Agents can come from
+agent packs — separate git repositories (often private, e.g. an agency's own agents) installed
+with add_pack; list_packs shows them. Only call sync_pack (commit + push) or new_pack when the
+owner clearly asks.
+
 Agents have memory that lasts between runs. start_run and get_run include it ("memory": the
 collections the agent may save to and the latest entries). Use it, and call remember when
 something will help future runs (an owner preference -> lessons; a customer quote ->
@@ -184,6 +189,69 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     def export_run(run_id: int) -> dict:
         """Write the latest version of every document in a run to a folder of markdown files."""
         return service.export_run(run_id)
+
+    # ------------------------------------------------------------------ packs & building agents
+    @server.tool()
+    @_reported
+    def list_packs() -> dict:
+        """Installed agent packs (separate git repos of agents), any problems loading them, and the
+        destinations a new agent can be installed into."""
+        return service.list_packs()
+
+    @server.tool()
+    @_reported
+    def add_pack(source: str) -> dict:
+        """Install an agent pack from a git URL (cloned with this computer's git login, so private
+        repos work) or a folder on this computer (linked, so edits go to that working copy)."""
+        return service.add_pack(source)
+
+    @server.tool()
+    @_reported
+    def update_pack(name: str) -> dict:
+        """Pull the latest version of an installed agent pack from its git remote."""
+        return service.update_pack(name)
+
+    @server.tool()
+    @_reported
+    def new_pack(path: str, name: str, title: str = "", description: str = "", author: str = "",
+                 license: str = "Proprietary") -> dict:
+        """Create a new, empty agent pack (git repository) at a folder path and install it.
+
+        Args:
+            path: Folder to create, e.g. "~/Code/acme-agents".
+            name: Pack name, lowercase with hyphens, e.g. "acme-agents".
+        """
+        return service.new_pack(path, name, title, description, author, license)
+
+    @server.tool()
+    @_reported
+    def sync_pack(name: str, message: str) -> dict:
+        """Commit every change in an agent pack and push it to its git remote. Only when the owner asks."""
+        return service.sync_pack(name, message)
+
+    @server.tool()
+    @_reported
+    def validate_agent(name: str, files: dict[str, str]) -> dict:
+        """Check a new agent's files without installing it.
+
+        Args:
+            name: Agent name (= folder name), e.g. "acme-linkedin-agent".
+            files: Relative path -> content, e.g. {"SKILL.md": "...", "stages/01-angle.md": "..."}.
+        """
+        return service.validate_agent(name, files)
+
+    @server.tool()
+    @_reported
+    def install_agent(destination: str, name: str, files: dict[str, str], overwrite: bool = False) -> dict:
+        """Install an agent's files into "local" (My agents) or an agent pack (see list_packs).
+
+        Args:
+            destination: "local" or a pack name.
+            name: Agent name (= folder name).
+            files: Relative path -> content (SKILL.md, stages/*.md, optional reference/* and examples/*).
+            overwrite: Replace an existing agent with this name in the same destination.
+        """
+        return service.install_agent(destination, name, files, overwrite)
 
     # ------------------------------------------------------------------ memory
     @server.tool()

@@ -28,7 +28,7 @@ class Orchestrator:
         self.llm = ClaudeLLM(self.settings, client)
         self.client = self.llm.client
         self.reviewer = reviewer or ConsoleReviewer()
-        self.agents: dict[str, AgentSkill] = discover_agents(self.settings.skills_dir)
+        self.agents: dict[str, AgentSkill] = discover_agents(self.settings.skill_sources())
         self.messages: list[dict] = []
 
     # ------------------------------------------------------------------ tools

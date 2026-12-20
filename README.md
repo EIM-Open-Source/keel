@@ -32,6 +32,7 @@ The markdown is the single source of truth: improve a stage file once and both w
 
 | Agent | Stages | Ends with |
 |---|---|---|
+| `agent-builder` | **Purpose** (interview: the job, your method, examples) → **Design** (stages, hand-offs, memory, where it lives) → **Write** → **Review** (validate + test walk-through) → **Install** | A new agent in *My agents* or an agent pack |
 | `clarity-agent` | Founder interview: **Current state** → **Struggles** → **Outreach** (how customers find you, systems) → **Customer journey** → **Strengths** → **Clarity report** | Updated business profile + hand-offs (offer, blog, events) |
 | `daily-check-in` | **Check-in** (what happened, what's on your mind, what customers said) → **Ideas** | Hand-offs, mostly to the blog agent |
 | `offer-agent` | **Audience & problem** → **Offer core** → **Pricing** → **Validation** → **Offer doc** | One-page offer + launch hand-offs |
@@ -54,6 +55,17 @@ progress at once. They report back through **the board** (dashboard → Board, o
   the clarity interview learned.
 - **The orchestrator** reads the board first: what's waiting for your review, which hand-off is
   most valuable, and nudges such as "no check-in today".
+
+### Your own agents and agency agents: agent packs
+
+Ask Claude *"Help me build a new agent"* and the **Agent Builder** interviews you, writes the
+agent and installs it. Agents you don't want in this open-source repo — an agency's proprietary
+method, say — live in an **agent pack**: a separate (private) git repository with an
+`agent-pack.yaml` and a `skills/` folder in the same format. Install one with
+`business-agents pack add <git-url>` (or Packs → Add pack in the dashboard); its agents appear
+next to the built-in ones. Installed packs live in the git-ignored `packs/` folder, cloning uses
+your own git login (so private repos just work), and runs and memory stay local. Full spec:
+[docs/agent-packs.md](docs/agent-packs.md).
 
 ### Agent memory
 
@@ -272,6 +284,8 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [ ] Signed + notarized Mac builds (needs an Apple Developer ID), Intel/universal build, Windows installer
 - [ ] Database migrations (Alembic) once the schema starts changing
 - [x] Clarity, offer and daily check-in agents; hand-offs + board; shared agent memory
+- [x] Agent Builder + agent packs (agents from separate, private git repos)
+- [ ] Pack version requirements and a shared index of community packs
 - [ ] Scheduled daily check-in (reminder from the Mac app or Claude scheduled tasks)
 - [ ] Memory search by meaning (embeddings) once memory grows past a few hundred entries
 - [ ] More agents: newsletter, social, webinar follow-up, case study, sales one-pager

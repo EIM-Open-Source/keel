@@ -49,6 +49,13 @@ TOOLS = [
     ("remember", "Save something an agent should know in future runs"),
     ("recall", "Search agent and business memory"),
     ("forget", "Delete a memory entry"),
+    ("list_packs", "Installed agent packs and where new agents can go"),
+    ("add_pack", "Install an agent pack from a git repository or folder"),
+    ("update_pack", "Pull the latest version of an agent pack"),
+    ("new_pack", "Create a new agent pack repository"),
+    ("sync_pack", "Commit and push an agent pack's changes"),
+    ("validate_agent", "Check a new agent's files"),
+    ("install_agent", "Install a new agent locally or into a pack"),
 ]
 
 
@@ -70,6 +77,7 @@ def manifest(ver: str) -> dict:
             "- **Clarity Agent**: interviews the founder about what they do, what's stuck, outreach and the customer journey.\n"
             "- **Offer Agent**: turns that clarity into a priced, testable offer.\n"
             "- **Daily Check-in**: a 10-minute daily interview that turns what happened into posts and ideas.\n"
+            "- **Agent Builder**: design and install your own agents, or bring in an agency's agents from their own git repository.\n"
             "- **Business Orchestrator**: describe a goal and Claude picks the right agents; a shared board "
             "shows what every agent is doing and what they handed off to each other.\n\n"
             "Every draft and approval is saved locally (SQLite), so you can pick work back up later and "

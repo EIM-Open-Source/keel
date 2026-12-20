@@ -22,3 +22,7 @@
   (`get_status_board`), not by calling each other directly.
 - Agent memory: one `memories` table for all agents. Declare collections under `agent.memory`
   in SKILL.md instead of adding tables or columns per agent.
+- Agent packs (separate git repos of agents) install into the git-ignored `packs/`; never copy
+  a pack's (possibly proprietary) agents into `skills/`. Spec: docs/agent-packs.md.
+- Agents come from several sources: use `settings.skill_sources()` / `discover_agents(...)`,
+  not `settings.skills_dir` alone, when listing agents.

@@ -9,11 +9,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import json
+import re
+import shutil
+import tempfile
 from datetime import datetime, timedelta, timezone
 
 from .agents import on_stage_approved
 from .config import Settings
-from .skills import SHARED_SCOPE, AgentSkill, MemoryCollection, discover_agents, load_orchestrator_instructions
+from . import packs as packs_mod
+from .skills import SHARED_SCOPE, AgentSkill, MemoryCollection, discover_agents, load_orchestrator_instructions, load_skill
 from .store import Store
 from .workspace import BRIEF, RunWorkspace
 
@@ -34,7 +38,7 @@ class AgentService:
 
     def agents(self) -> dict[str, AgentSkill]:
         # Re-read every call so edits made in the UI apply immediately.
-        return discover_agents(self.settings.skills_dir)
+        return discover_agents(self.settings.skill_sources())
 
     def _agent(self, name: str) -> AgentSkill:
         agents = self.agents()
@@ -71,7 +75,8 @@ class AgentService:
     # ------------------------------------------------------------------ agents
     def list_agents(self) -> list[dict]:
         return [
-            {"name": a.name, "title": a.title, "description": a.description, "stages": [s.name for s in a.stages]}
+            {"name": a.name, "title": a.title, "description": a.description, "stages": [s.name for s in a.stages],
+             "source": a.source}
             for a in self.agents().values()
         ]
 
@@ -87,7 +92,7 @@ class AgentService:
         }
 
     def orchestrator_instructions(self) -> str:
-        return load_orchestrator_instructions(self.settings.skills_dir)
+        return load_orchestrator_instructions(self.settings.skill_sources())
 
     def business_profile(self) -> str:
         return self.settings.business_profile() or (
@@ -118,6 +123,137 @@ class AgentService:
             "memory": self.memory_context(a),
             "next_stage": self._stage_payload(a, a.stages[0].name),
         }
+
+    # ------------------------------------------------------------------ agent packs & building agents
+    _FILE_RE = re.compile(r"^(SKILL\.md|(stages|reference|examples)/[A-Za-z0-9][A-Za-z0-9._-]*\.(md|json|txt|ya?ml))$")
+
+    def _packs(self):
+        return packs_mod.list_packs(self.settings.packs_dir)
+
+    def destinations(self) -> list[dict]:
+        from . import paths
+
+        local_note = ("This computer only (your Business Agents folder)." if paths.app_mode() else
+                      "This repository's skills/ folder: open source — share it with a pull request.")
+        out = [{"id": "local", "title": "My agents", "path": str(self.settings.skills_dir), "note": local_note}]
+        for p in self._packs()[0]:
+            git = packs_mod.git_status(p.path) or {}
+            out.append({"id": p.name, "title": p.title, "path": str(p.skills_dir.resolve()),
+                        "note": f"Agent pack ({p.license or 'no license set'})" + (f", git: {git['remote']}" if git.get("remote") else "")})
+        return out
+
+    def list_packs(self) -> dict:
+        packs, problems = self._packs()
+        conflicts: list[str] = []
+        discover_agents(self.settings.skill_sources(), conflicts)
+        return {"packs": [p.info() for p in packs], "problems": problems + conflicts,
+                "packs_dir": str(self.settings.packs_dir), "destinations": self.destinations()}
+
+    def _pack_call(self, fn, *args):
+        try:
+            return fn(self.settings.packs_dir, *args)
+        except packs_mod.PackError as exc:
+            raise ServiceError(str(exc)) from exc
+
+    def add_pack(self, source: str) -> dict:
+        pack = self._pack_call(packs_mod.add_pack, source)
+        conflicts: list[str] = []
+        discover_agents(self.settings.skill_sources(), conflicts)
+        return {"added": pack.info(), "problems": [c for c in conflicts if c.startswith(pack.name + ":")]}
+
+    def update_pack(self, name: str) -> dict:
+        return {"updated": name, "git": self._pack_call(packs_mod.update_pack, name)}
+
+    def remove_pack(self, name: str, force: bool = False) -> dict:
+        return {"removed": name, "detail": self._pack_call(packs_mod.remove_pack, name, force)}
+
+    def sync_pack(self, name: str, message: str) -> dict:
+        return {"synced": name, "detail": self._pack_call(packs_mod.sync_pack, name, message)}
+
+    def new_pack(self, path: str, name: str, title: str = "", description: str = "", author: str = "",
+                 license: str = "Proprietary") -> dict:
+        try:
+            folder = packs_mod.new_pack(Path(path), name, title, description, author, license)
+        except packs_mod.PackError as exc:
+            raise ServiceError(str(exc)) from exc
+        added = self.add_pack(str(folder))
+        return {**added, "next": "Add a git remote (git remote add origin <url>) to share it, then sync_pack."}
+
+    def _check_files(self, name: str, files: dict[str, str]) -> list[str]:
+        problems = []
+        if not packs_mod.NAME_RE.match(name or ""):
+            problems.append("Agent name must be lowercase words with hyphens, e.g. acme-linkedin-agent")
+        if "SKILL.md" not in files:
+            problems.append("files must include SKILL.md")
+        for rel, content in files.items():
+            if not self._FILE_RE.match(rel):
+                problems.append(f"{rel!r}: allowed files are SKILL.md, stages/*.md, reference/*, examples/*")
+            elif len(content.encode()) > 200_000:
+                problems.append(f"{rel}: too large (200 KB max)")
+        return problems
+
+    def _build_in_temp(self, name: str, files: dict[str, str]) -> tuple[Path, AgentSkill | None, list[str]]:
+        problems = self._check_files(name, files)
+        tmp = Path(tempfile.mkdtemp(prefix="agent-")) / name
+        if problems:
+            return tmp, None, problems
+        for rel, content in files.items():
+            target = tmp / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content.rstrip() + "\n", encoding="utf-8")
+        try:
+            skill = load_skill(tmp)
+        except (ValueError, KeyError, TypeError) as exc:
+            return tmp, None, [str(exc).replace(str(tmp.parent) + "/", "")]
+        except Exception as exc:  # e.g. YAML errors in frontmatter
+            return tmp, None, [f"Could not read the files: {exc}"]
+        if not skill.stages:
+            problems.append("SKILL.md has no agent.stages: list the stages in order under agent: stages:")
+        if not skill.description:
+            problems.append("SKILL.md needs a description (Claude uses it to decide when to use the agent)")
+        for st in skill.stages:
+            if not st.instructions.strip():
+                problems.append(f"stage {st.name} has no instructions")
+        return tmp, skill, problems
+
+    def validate_agent(self, name: str, files: dict[str, str]) -> dict:
+        tmp, skill, problems = self._build_in_temp(name, files)
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+        existing = self.agents().get(name)
+        warnings = [f"An agent named {name} already exists (from {existing.source}); installing will need overwrite=true "
+                    "in the same destination, or pick another name."] if existing else []
+        return {
+            "ok": not problems,
+            "problems": problems,
+            "warnings": warnings,
+            "agent": {"name": skill.name, "title": skill.title, "stages": [s.name for s in skill.stages],
+                      "memory": [m.collection for m in skill.memory]} if skill else None,
+        }
+
+    def install_agent(self, destination: str, name: str, files: dict[str, str], overwrite: bool = False) -> dict:
+        dest = next((d for d in self.destinations() if d["id"] == destination), None)
+        if dest is None:
+            raise ServiceError(f"Unknown destination {destination!r}. Use one of: {', '.join(d['id'] for d in self.destinations())}")
+        tmp, skill, problems = self._build_in_temp(name, files)
+        try:
+            if problems:
+                raise ServiceError("Not installed: " + "; ".join(problems))
+            existing = self.agents().get(name)
+            if existing and (existing.source != destination or not overwrite):
+                raise ServiceError(f"An agent named {name} already exists in {existing.source}. "
+                                   "Choose another name, or pass overwrite=true to replace it in the same destination.")
+            target = Path(dest["path"]) / name
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(tmp, target)
+        finally:
+            shutil.rmtree(tmp.parent, ignore_errors=True)
+        next_steps = ["Tools work now (start_run with this agent). Restart Claude Desktop to see it in the + menu."]
+        if destination != "local":
+            next_steps.append(f"It is saved in the {destination} pack's folder but not shared yet: call sync_pack "
+                              f"(with the owner's OK) to commit and push it.")
+        return {"installed": name, "title": skill.title, "destination": destination, "path": str(target),
+                "stages": [s.name for s in skill.stages], "next_steps": next_steps}
 
     # ------------------------------------------------------------------ memory
     MEMORY_PER_COLLECTION = 15
