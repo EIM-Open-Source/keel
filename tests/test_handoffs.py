@@ -26,7 +26,7 @@ REPORT = """# Clarity report
 
 def _run_clarity(svc: AgentService) -> int:
     run_id = svc.start_run("clarity-agent", "Founder clarity", "New client onboarding")["run_id"]
-    for stage in ["current-state", "struggles", "outreach", "customer-journey", "strengths"]:
+    for stage in ["focus", "deep-dive", "insights"]:
         svc.save_stage_output(run_id, stage, f"# {stage}\n\nNotes.")
         svc.approve_stage(run_id, stage)
     svc.save_stage_output(run_id, "clarity-report", REPORT)
@@ -71,7 +71,7 @@ def test_start_and_dismiss_handoffs_and_board(settings):
     started = svc.start_handoff(offer["id"])
     assert started["agent"] == "offer-agent" and started["next_stage"]["stage"] == "audience-problem"
     assert started["source_run"]["run_id"] == run_id
-    assert "06-clarity-report.md" in started["source_run"]["documents"]
+    assert "04-clarity-report.md" in started["source_run"]["documents"]
     assert f"run #{run_id}" in svc.get_run(started["run_id"])["brief"]
     with pytest.raises(ServiceError):
         svc.start_handoff(offer["id"])
@@ -85,7 +85,7 @@ def test_start_and_dismiss_handoffs_and_board(settings):
     assert board["waiting_on_owner"][0]["from_handoff"] == offer["id"]
     assert board["recently_completed"][0]["agent"] == "clarity-agent"
     assert any("check-in" in s for s in board["suggestions"])
-    assert not any("clarity interview" in s for s in board["suggestions"])
+    assert not any("clarity session" in s for s in board["suggestions"])
 
 
 def test_manual_hand_off_validates(settings):

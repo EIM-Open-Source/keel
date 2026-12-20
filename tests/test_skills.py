@@ -55,3 +55,14 @@ def test_codex_snippet_is_valid_toml(settings):
     config = tomllib.loads(desktop.codex_snippet(settings))
     entry = config["mcp_servers"]["keel"]
     assert entry["args"] == ["-m", "keel.mcp_server"] and entry["env"]["KEEL_SKILLS_DIR"]
+
+
+def test_clarity_agent_starts_with_an_open_focus_question():
+    clarity = load_skill(SKILLS / "clarity-agent")
+    assert [s.name for s in clarity.stages] == ["focus", "deep-dive", "insights", "clarity-report"]
+    focus = clarity.stage("focus").instructions
+    for area in ["What to sell", "Your offer", "Getting known", "Getting customers", "Systems and time", "Not sure"]:
+        assert area in focus
+    deep = clarity.stage("deep-dive").instructions
+    assert all(f"## {n}." in deep for n in range(1, 6))
+    assert "agent-builder" in clarity.stage("insights").instructions

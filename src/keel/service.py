@@ -586,7 +586,7 @@ class AgentService:
         today = datetime.now(timezone.utc).date().isoformat()
         suggestions = []
         if "clarity-agent" in agents and "clarity-agent" not in last:
-            suggestions.append("No clarity interview yet: start with the clarity-agent so every other agent knows the business.")
+            suggestions.append("No clarity session yet: start one with the clarity-agent (it asks what you want clarity on) so every other agent knows the business.")
         if "daily-check-in" in agents and last.get("daily-check-in", {}).get("date") != today:
             suggestions.append("No check-in today: a 10-minute daily-check-in turns what happened into posts and ideas.")
         if waiting:

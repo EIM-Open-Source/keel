@@ -73,7 +73,7 @@ flowchart TB
 | **Packs** | Your own or an agency's private agents *and* tools live in their own git repos and plug in without being copied into this open-source repo. The **Agent Builder** agent writes new agents with you. |
 | **System log** | One searchable, time-stamped record of everything: every agent run and stage, the orchestrator, hand-offs, memory, tool calls, packs, calls from your AI apps, dashboard changes, and every failure with its traceback. Also written as a folder tree, one folder per agent and tool (plus orchestrator, hand-offs, memory, packs, system and errors). Search and follow it live on the dashboard's **Logs** page, with `keel logs`, or by asking Claude (the **Keel Logs** skill); export CSV for reports. Old lines move into monthly archives automatically, with retention per folder, and can be backed up. See [docs/logging.md](docs/logging.md). |
 | **Runs** | Work moves one stage at a time and waits for your OK at each checkpoint. Every version is saved. |
-| **Board and hand-offs** | Agents suggest work for each other (the clarity interview leads to an offer, which leads to a blog post). The **Orchestrator** and the board keep track. |
+| **Board and hand-offs** | Agents suggest work for each other (a clarity session leads to an offer, which leads to a blog post). The **Orchestrator** and the board keep track. |
 | **Memory** | One standard store that every agent, including ones other people write, uses to remember what it learned. |
 | **Business profile** | Your voice, audience and offers, read by every agent. |
 | **Ways in** | An MCP server for AI apps, a dashboard that shows you what to say to each agent (and lets you try every tool), and a CLI. |
@@ -116,7 +116,7 @@ The markdown is the single source of truth: improve a stage file once and every 
 |---|---|---|
 | `agent-builder` | **Purpose** (interview: the job, your method, examples) → **Design** (stages, hand-offs, memory, where it lives) → **Write** → **Review** (validate + test walk-through) → **Install** | A new agent in *My agents* or an agent pack |
 | `tool-builder` | **Need** (what should agents be able to do, with a real example) → **Design** (inputs, outputs, effects, secrets) → **Build** (files + validation) → **Test** (installed and run on real examples) → **Install** (agents updated, pack synced) | A new tool in *My tools* or a pack |
-| `clarity-agent` | Founder interview: **Current state** → **Struggles** → **Outreach** (how customers find you, systems) → **Customer journey** → **Strengths** → **Clarity report** | Updated business profile + hand-offs (offer, blog, events) |
+| `clarity-agent` | Coaching session that starts with what you want clarity on (what to sell, your offer, getting known, getting customers, systems and time, or not sure): **Focus** → **Deep dive** → **Insights** → **Clarity report** | Updated business profile + hand-offs (offer, blog, events, and new agents or tools) |
 | `daily-check-in` | **Check-in** (what happened, what's on your mind, what customers said) → **Ideas** | Hand-offs, mostly to the blog agent |
 | `offer-agent` | **Audience & problem** → **Offer core** → **Pricing** → **Validation** → **Offer doc** | One-page offer + launch hand-offs |
 | `blog-agent` | **Clarity** (what are customers asking, what are we working on, which topic) → **Outline** (tone, structure, sections, CTA) → **Draft** → **Edit** → **SEO** → **Media** (images + short video script) → **Publish** (platform-ready JSON) → **Promote** (social, email, 14-day plan) | `publish-package.json` + `<slug>.md` |
@@ -135,7 +135,7 @@ progress at once. They report back through **the board** (dashboard → Board, o
   dismiss it.
 - **Profile updates.** An approved ```` ```business-profile ```` block replaces
   `business-profile.md` (the previous version is kept in the run), so every agent picks up what
-  the clarity interview learned.
+  the clarity session learned.
 - **The orchestrator** reads the board first: what's waiting for your review, which hand-off is
   most valuable, and nudges such as "no check-in today".
 

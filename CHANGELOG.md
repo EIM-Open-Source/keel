@@ -6,6 +6,13 @@ Releases are tagged `vX.Y.Z`, and CI attaches the `.mcpb` and Mac app to each on
 
 ## Unreleased
 
+- Clarity agent: now starts with "what would you like clarity on?" and a menu (what to sell,
+  your offer, getting known, getting customers, systems and time, or not sure) instead of a fixed
+  six-part interview. Stages are now focus → deep dive (a playbook per area) → insights (the real
+  issue, patterns, and ideas for new agents or tools) → clarity report, whose hand-offs can go to
+  the agent-builder and tool-builder. Runs started with the old stages show the new ones; the
+  Mac app keeps a user's existing copy of an agent, so app installs pick this up only on a fresh
+  install.
 - Business profile by interview: the Business Orchestrator asks about eight questions, reads the
   owner's website if given, shows the draft and saves it with `save_business_profile` after
   their OK. New MCP prompt `set-up-business-profile`; the manual editor stays.

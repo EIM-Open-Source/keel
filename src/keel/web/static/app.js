@@ -857,7 +857,7 @@ async function viewBoard() {
     ${b.suggestions.length ? `<div class="suggest">${b.suggestions.map((x) => `<div>💡 ${esc(x)}</div>`).join("")}</div>` : ""}
     <div class="board">
       ${col("Waiting on you", "Drafts to approve or give feedback on in Claude", b.waiting_on_owner, runCard, "Nothing to review")}
-      ${col("Handed off", "Work one agent proposed for another", b.proposed_handoffs, handoffCard, "No hand-offs yet — a clarity interview or check-in creates them")}
+      ${col("Handed off", "Work one agent proposed for another", b.proposed_handoffs, handoffCard, "No hand-offs yet — a clarity session or check-in creates them")}
       ${col("In progress", "Runs with stages still to do", b.in_progress, runCard, "Nothing in progress")}
       ${col("Done (14 days)", "Recently completed", b.recently_completed, (r) => `<a class="bcard" href="#/runs/${r.run_id}"><div class="bmeta">${esc(title(r.agent))} · ${esc(r.completed)}</div><h4>${esc(r.title)}</h4></a>`, "Nothing finished yet")}
     </div>`;
