@@ -154,6 +154,20 @@ The app is one program with two modes: double-clicked it shows the dashboard; st
 `Business Agents mcp` (which is what Claude Desktop runs after you click Connect) it is the
 MCP server. Pushing a tag like `v0.2.0` builds both packages in CI and attaches them to a release.
 
+## Run it on your own cloud server
+
+Want your agents available from anywhere (Claude on your phone, a whole team, Claude Code on
+several machines)? One command creates a small server on **AWS**, **Google Cloud** or
+**DigitalOcean** with HTTPS, a password on the dashboard and a secret token on the MCP server:
+
+```bash
+make deploy-do      # or deploy-gcp, deploy-aws   (DRY_RUN=1 to preview the cloud commands)
+```
+
+It prints the dashboard URL, password and token; the dashboard's **Connect** page then shows
+how to connect Claude, Claude Code, Codex, Cursor and ChatGPT. About $12–15/month. Full guide,
+custom domains, private packs, backups and security notes: [deploy/README.md](deploy/README.md).
+
 ## Quick start (developers)
 
 ```bash
@@ -282,6 +296,7 @@ src/business_agents/
   integrations/    publishers: dry-run, Luma (stub)
   web/             local UI server + static page (make ui)
   cli.py
+deploy/            cloud server scripts: install.sh (any Ubuntu VM), aws.sh, gcp.sh, digitalocean.sh
 docker-compose.yml optional Postgres (make db-up)
 .mcp.json          MCP server config for Claude Code
 tests/             run without an API key (fake LLM); store tests also run on Postgres
@@ -310,7 +325,8 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [ ] Database migrations (Alembic) once the schema starts changing
 - [x] Clarity, offer and daily check-in agents; hand-offs + board; shared agent memory
 - [x] Agent Builder + agent packs (agents from separate, private git repos)
-- [ ] Hosted (remote) MCP server with sign-in, for ChatGPT and teams
+- [x] Your own cloud server (AWS, Google Cloud, DigitalOcean) with HTTPS, password and MCP token
+- [ ] Per-user sign-in (OAuth) on hosted servers, for teams
 - [ ] Pack version requirements and a shared index of community packs
 - [ ] Scheduled daily check-in (reminder from the Mac app or Claude scheduled tasks)
 - [ ] Memory search by meaning (embeddings) once memory grows past a few hundred entries

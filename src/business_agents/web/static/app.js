@@ -336,9 +336,41 @@ async function openRunDoc(run, name, version, mode = "preview") {
   };
 }
 
+function viewServerConnect(info) {
+  const secret = (v) => `<span class="secret" data-v="${esc(v)}">••••••••••••</span> <button class="btn small" onclick="revealSecret(this)">Show</button>`;
+  const codex = `[mcp_servers.business-agents]\nurl = "${info.mcp_url}"\nbearer_token_env_var = "BUSINESS_AGENTS_TOKEN"`;
+  const json = JSON.stringify({ mcpServers: { "business-agents": { url: info.mcp_url, headers: { Authorization: "Bearer <token>" } } } }, null, 2);
+  const dl = state.skills.map((s) => dlLink(s.name, `⬇ ${esc(s.name)}.zip`, "btn small")).join(" ");
+  $("#main").innerHTML = `
+    <h1>Connect AI tools to this server</h1>
+    <p class="muted" style="max-width:840px">This Business Agents server runs at <code>${esc(info.public_url)}</code>. Every tool you connect shares the same agents, runs, board and memory.
+      The token is like a password: anyone with it can use and change your agents. To change it, run <code>sudo business-agents-rotate-token</code> on the server.</p>
+    <div class="option"><h3>Token</h3><p>${secret(info.mcp_token)}</p></div>
+    <div class="option"><h3>Claude Desktop / claude.ai <span class="tag">easiest</span></h3>
+      <ol><li>Open <strong>Settings → Connectors → Add custom connector</strong>.</li>
+        <li>Name it <em>Business Agents</em> and paste this URL (it contains the token, so keep it private): <p>${secret(info.connector_url)}</p></li>
+        <li>Start a new chat and say <em>“What's on my business agents board?”</em> — see <a href="#/talk">Talk to agents</a>.</li></ol>
+      <p class="muted small">The connector is used from Anthropic's servers, so this works anywhere you use Claude, including the web and mobile apps.</p></div>
+    <div class="option"><h3>Claude Code</h3>
+      <pre class="cmd">claude mcp add --transport http business-agents ${esc(info.mcp_url)} --header "Authorization: Bearer $BUSINESS_AGENTS_TOKEN"</pre></div>
+    <div class="option"><h3>OpenAI Codex</h3><p>Add to <code>~/.codex/config.toml</code> and set <code>BUSINESS_AGENTS_TOKEN</code> in your shell:</p><pre class="cmd">${esc(codex)}</pre></div>
+    <div class="option"><h3>Cursor, VS Code and other MCP clients</h3><pre class="cmd">${esc(json)}</pre>
+      <p class="muted small">Tools that only accept a URL can use the private connector URL above instead.</p></div>
+    <div class="option"><h3>ChatGPT</h3><p>Where your ChatGPT plan allows custom MCP connectors (developer mode), add one with the private connector URL above. ChatGPT's support changes often; check its current settings.</p></div>
+    <div class="option"><h3>Skills only (no server)</h3><p>${dl}</p></div>`;
+}
+
+window.revealSecret = (btn) => {
+  const span = btn.previousElementSibling;
+  const shown = btn.textContent === "Hide";
+  span.textContent = shown ? "••••••••••••" : span.dataset.v;
+  btn.textContent = shown ? "Show" : "Hide";
+};
+
 async function viewDesktop() {
   highlightNav("desktop");
   const info = await api("/api/desktop");
+  if (info.server_mode) return viewServerConnect(info);
   const dl = state.skills.map((s) => dlLink(s.name, `⬇ ${esc(s.name)}.zip`, "btn small")).join(" ");
   $("#main").innerHTML = `
     <h1>Connect Claude (and other AI tools)</h1>
@@ -635,18 +667,21 @@ async function viewWelcome() {
   $("#main").innerHTML = `
     <h1>Welcome to Business Agents</h1>
     <p class="muted" style="max-width:760px">Specialist AI agents for your business — a blogging agent, an event agent and a coordinator —
-      that run inside <strong>Claude Desktop</strong>. Three steps and you're going. Everything stays on this computer${s.app_mode ? ` in <code>${esc(s.home)}</code>` : ""}.</p>
+      that run inside <strong>Claude</strong>. Three steps and you're going. ${s.server_mode
+        ? "Everything is stored on your own server, and only people with the password or token can reach it."
+        : `Everything stays on this computer${s.app_mode ? ` in <code>${esc(s.home)}</code>` : ""}.`}</p>
     ${s.app_location_ok ? "" : `<p class="warn">Move <strong>Business Agents</strong> into your <strong>Applications</strong> folder first, then open it from there — Claude Desktop needs to find it in the same place every time.</p>`}
     <div class="steps">
       ${step(s.profile_filled, 1, "Tell the agents about your business",
         `<p class="muted">Your customers, offers and tone of voice. Every agent reads this, so posts and events sound like you.</p>
          <a class="btn ${s.profile_filled ? "" : "primary"}" href="#/profile">${s.profile_filled ? "Edit business profile" : "Fill in business profile"}</a>
          <span class="muted small">— or skip it and Claude will interview you the first time.</span>`)}
-      ${step(s.claude_connected, 2, "Connect Claude Desktop",
+      ${step(s.claude_connected, 2, s.server_mode ? "Connect Claude (or another AI tool)" : "Connect Claude Desktop",
         `<p class="muted">Don't have it yet? <a href="https://claude.ai/download" target="_blank" rel="noopener" onclick="if(inAppWindow){event.preventDefault();api('/api/open',{method:'POST',body:{url:'https://claude.ai/download'}})}">Download Claude Desktop</a> and sign in first.</p>
-         ${s.app_mode || s.claude_connected ? connectButton({ installed: s.claude_connected, extension_installed: false }) : `<a class="btn primary" href="#/desktop">See how to connect</a>`}
+         ${s.server_mode ? `<a class="btn ${s.claude_connected ? "" : "primary"}" href="#/desktop">${s.claude_connected ? "Connection details" : "Connect Claude to this server"}</a>`
+           : s.app_mode || s.claude_connected ? connectButton({ installed: s.claude_connected, extension_installed: false }) : `<a class="btn primary" href="#/desktop">See how to connect</a>`}
          ${s.claude_connected && s.can_restart_claude ? `<button class="btn" onclick="restartClaude()">Restart Claude Desktop</button>` : ""}
-         <p class="muted small">After connecting, quit and reopen Claude Desktop once.</p>`)}
+         <p class="muted small">${s.server_mode ? "Works with Claude on the web, desktop and phone, Claude Code, Codex and Cursor." : "After connecting, quit and reopen Claude Desktop once."}</p>`)}
       ${step(s.runs > 0, 3, "Ask Claude for something",
         `<p class="muted">In a new Claude chat, try one of these. Claude works one stage at a time and asks for your OK; watch progress on the <a href="#/board">Board</a>. More prompts for every agent: <a href="#/talk">Talk to your agents</a>.</p>
          ${prompt("Use my business agents: run the clarity interview with me.")}

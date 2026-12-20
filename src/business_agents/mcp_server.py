@@ -345,6 +345,9 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         """
         from .web.server import start_server
 
+        if paths.server_mode():
+            url = f"{paths.public_url()}/#/{page.strip('/')}" if page else paths.public_url()
+            return {"url": url, "opened": False, "note": "Give the owner this link (it asks for the dashboard password)."}
         with dashboard_lock:
             if "url" not in dashboard:
                 dashboard["httpd"], dashboard["url"] = start_server(service.settings)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import platform
 import re
 import shutil
@@ -308,16 +309,35 @@ class Api:
         }
 
     # -- Mac app / extension helpers ----------------------------------------------
+    def server_info(self) -> dict:
+        """How to connect AI tools to this server (only when deployed with deploy/)."""
+        base = paths.public_url()
+        if not base:
+            return {}
+        token = os.environ.get("BUSINESS_AGENTS_MCP_TOKEN", "")
+        return {
+            "public_url": base,
+            "mcp_url": f"{base}/mcp",
+            "mcp_token": token,
+            "connector_url": f"{base}/mcp/{token}" if token else "",
+        }
+
+    def _local_only(self, what: str) -> None:
+        if paths.server_mode():
+            raise ApiError(f"{what} only works when Business Agents runs on your own computer.", HTTPStatus.FORBIDDEN)
+
     def app_info(self) -> dict:
         exe = Path(sys.executable).resolve()
         return {
+            "server_mode": paths.server_mode(),
+            **self.server_info(),
             "app_mode": paths.app_mode(),
             "frozen": paths.is_frozen(),
             "platform": platform.system(),
             "home": str(paths.home()),
             # A frozen Mac app run from the DMG or Downloads moves later; Claude would lose it.
             "app_location_ok": not paths.is_frozen() or platform.system() != "Darwin" or str(exe).startswith("/Applications/"),
-            "can_restart_claude": platform.system() == "Darwin",
+            "can_restart_claude": platform.system() == "Darwin" and not paths.server_mode(),
         }
 
     def setup_status(self) -> dict:
@@ -327,7 +347,8 @@ class Api:
         return {
             **self.app_info(),
             "profile_filled": profile["filled"],
-            "claude_connected": desktop.is_installed() or desktop.extension_installed(),
+            "claude_connected": (any(r["source"] == "mcp" for r in self.service.list_runs()) if paths.server_mode()
+                                 else desktop.is_installed() or desktop.extension_installed()),
             "runs": len(self.service.list_runs()),
             "agents": len(self.service.list_agents()),
         }
@@ -335,6 +356,7 @@ class Api:
     def connect_claude(self) -> dict:
         from .. import desktop
 
+        self._local_only("Connecting Claude Desktop automatically")
         if desktop.extension_installed():
             return {"connected": True, "note": "The Business Agents extension is already installed in Claude Desktop."}
         try:
@@ -344,6 +366,7 @@ class Api:
         return {"connected": True, "config_path": str(path), "backup": str(backup) if backup else None}
 
     def restart_claude(self) -> dict:
+        self._local_only("Restarting Claude Desktop")
         if platform.system() != "Darwin":
             raise ApiError("Restarting Claude Desktop from here only works on macOS; quit and reopen it yourself.")
         subprocess.run(["osascript", "-e", 'quit app "Claude"'], check=False, timeout=20)
@@ -367,6 +390,7 @@ class Api:
 
     def save_skill_zip(self, name: str) -> dict:
         """For the Mac app's web view, which can't download files: save to ~/Downloads."""
+        self._local_only("Saving to Downloads")
         folder = self._skill_folder(name)
         downloads = Path.home() / "Downloads"
         downloads.mkdir(exist_ok=True)
@@ -378,6 +402,7 @@ class Api:
 
     def open_in_browser(self, url: str) -> dict:
         """Open one of our own pages (or claude.ai) in the user's normal browser."""
+        self._local_only("Opening a browser")
         parsed = urlparse(url)
         local = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
         if not (local or (parsed.scheme == "https" and parsed.hostname in {"claude.ai", "claude.com"})):

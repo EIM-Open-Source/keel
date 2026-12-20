@@ -6,7 +6,7 @@ BIN    := $(VENV)/bin
 PROFILE := context/business-profile.md
 
 .DEFAULT_GOAL := help
-.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down packs pack-add pack-new pack-update mcpb app-dev app dmg icons clean distclean
+.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down packs pack-add pack-new pack-update deploy-aws deploy-gcp deploy-do mcpb app-dev app dmg icons clean distclean
 
 PG_URL := postgresql+psycopg://agents:agents@localhost:5432/business_agents
 
@@ -124,6 +124,19 @@ pack-new: ## Create a new pack repo: make pack-new DIR=~/Code/acme-agents NAME=a
 
 pack-update: ## Pull the latest version of every installed pack
 	@$(RUN) pack update
+
+# ---- Cloud: your own server on AWS, Google Cloud or DigitalOcean (see deploy/README.md) --
+# make deploy-aws                 create the server (DOMAIN=agents.example.com optional)
+# make deploy-aws CMD=credentials show the password and token again (also: ssh, update, info, down)
+# DRY_RUN=1 prints the cloud commands without running them.
+deploy-aws: ## Run your agents on an AWS EC2 server (needs the aws CLI): make deploy-aws [CMD=down]
+	@bash deploy/aws.sh $(or $(CMD),up)
+
+deploy-gcp: ## Run your agents on a Google Cloud VM (needs gcloud): make deploy-gcp [CMD=down]
+	@bash deploy/gcp.sh $(or $(CMD),up)
+
+deploy-do: ## Run your agents on a DigitalOcean Droplet (needs doctl): make deploy-do [CMD=down]
+	@bash deploy/digitalocean.sh $(or $(CMD),up)
 
 # ---- Packaging: things you hand to people who don't use a terminal ------------------
 mcpb: install ## Build the Claude Desktop extension: dist/business-agents-<version>.mcpb (needs Node)

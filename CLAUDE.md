@@ -26,3 +26,8 @@
   a pack's (possibly proprietary) agents into `skills/`. Spec: docs/agent-packs.md.
 - Agents come from several sources: use `settings.skill_sources()` / `discover_agents(...)`,
   not `settings.skills_dir` alone, when listing agents.
+- Cloud servers (`deploy/`): Caddy does HTTPS, the dashboard password and the MCP token; the
+  Python servers stay on 127.0.0.1. `BUSINESS_AGENTS_PUBLIC_URL` turns on server mode: anything
+  that touches the local machine (Claude Desktop config, opening browsers, ~/Downloads) must call
+  `_local_only` in `web/server.py`. Deploy scripts must keep working on macOS's bash 3.2 and
+  pass `shellcheck -S warning` (tests/test_deploy.py checks).

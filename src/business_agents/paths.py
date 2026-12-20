@@ -86,9 +86,21 @@ def seed_home(target: Path | None = None, resources: Path | None = None) -> list
     return added
 
 
+def public_url() -> str:
+    """Set on a cloud server (deploy/): the HTTPS address people reach the dashboard and MCP at."""
+    return os.environ.get("BUSINESS_AGENTS_PUBLIC_URL", "").rstrip("/")
+
+
+def server_mode() -> bool:
+    return bool(public_url())
+
+
 def open_url(url: str) -> bool:
     """Open a URL in the default browser without touching our stdout (the MCP channel)."""
     import subprocess
+
+    if server_mode():
+        return False  # nobody is sitting at a server's screen
 
     system = platform.system()
     try:
