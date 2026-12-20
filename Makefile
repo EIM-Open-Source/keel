@@ -6,7 +6,7 @@ BIN    := $(VENV)/bin
 PROFILE := context/business-profile.md
 
 .DEFAULT_GOAL := help
-.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down clean distclean
+.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down mcpb app-dev app dmg icons clean distclean
 
 PG_URL := postgresql+psycopg://agents:agents@localhost:5432/business_agents
 
@@ -28,8 +28,8 @@ setup: install profile env check ## One-step setup: venv, dependencies, business
 	@echo "   4. See your agents and runs: make ui"
 
 $(BIN)/python:
-	@$(PYTHON) -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"' \
-		|| { echo "❌ Python 3.10+ is required (found: $$($(PYTHON) --version))"; exit 1; }
+	@$(PYTHON) -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11+ required"' \
+		|| { echo "❌ Python 3.11+ is required (found: $$($(PYTHON) --version))"; exit 1; }
 	$(PYTHON) -m venv $(VENV)
 	$(BIN)/pip install --quiet --upgrade pip
 
@@ -109,6 +109,26 @@ db-down: ## Stop the Postgres container and switch back to SQLite (data is kept 
 	-docker compose down
 	@[ -f .env ] && sed -i.bak '/^BUSINESS_AGENTS_DATABASE_URL=/d' .env && rm -f .env.bak || true
 	@echo "Switched back to SQLite. Run 'make install-desktop' again so Claude Desktop follows."
+
+# ---- Packaging: things you hand to people who don't use a terminal ------------------
+mcpb: install ## Build the Claude Desktop extension: dist/business-agents-<version>.mcpb (needs Node)
+	$(BIN)/python packaging/build_mcpb.py
+
+app-dev: ## Run the desktop app from source (native window if pywebview is installed)
+	$(BIN)/pip install --quiet -e ".[app]"
+	BUSINESS_AGENTS_APP_MODE=1 $(BIN)/python -m business_agents.app
+
+app: install ## Build the desktop app with PyInstaller (Business Agents.app on macOS)
+	$(BIN)/pip install --quiet -e ".[app]"
+	$(BIN)/python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/macos/business_agents.spec
+
+dmg: install ## macOS only: build Business Agents.app and the drag-to-Applications DMG
+	$(BIN)/pip install --quiet -e ".[app]"
+	PATH="$(abspath $(BIN)):$$PATH" packaging/macos/build_dmg.sh
+
+icons: ## Regenerate packaging/assets/icon.png and icon.icns
+	$(BIN)/pip install --quiet pillow
+	$(BIN)/python packaging/make_icon.py
 
 clean: ## Remove caches and build artifacts (keeps venv, runs/, your profile)
 	rm -rf build dist *.egg-info src/*.egg-info .pytest_cache

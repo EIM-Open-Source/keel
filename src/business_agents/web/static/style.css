@@ -142,3 +142,19 @@ a.run-link:hover, a.run-link.active { border-color: var(--accent); }
 .stage-row a.active { font-weight: 700; }
 .activity { font-size: 13px; padding-left: 18px; max-height: 220px; overflow-y: auto; }
 select#ver { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+
+/* welcome / setup */
+.steps { display: grid; gap: 14px; margin-top: 22px; max-width: 860px; }
+.step { display: grid; grid-template-columns: 40px 1fr; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+.step h3 { margin: 4px 0 4px; font-size: 17px; }
+.step p { margin: 4px 0 10px; }
+.step .dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--accent-soft); color: var(--accent); }
+.step.done .dot { background: var(--green-soft); color: var(--green); }
+.small { font-size: 13px; }
+.try { display: flex; align-items: center; gap: 10px; background: var(--bg); border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
+.try q { flex: 1; font-style: italic; }
+.tag.ok { background: var(--green-soft); color: var(--green); }
+.warn { background: #fff4e0; border: 1px solid #f1d29b; border-radius: 8px; padding: 10px 14px; max-width: 860px; }
+#profile-editor { min-height: 60vh; }
+.spacer { flex: 1; }
+.tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--bg); color: var(--muted); }

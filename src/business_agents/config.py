@@ -6,13 +6,16 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Repository root = two levels above this file's package dir (src/business_agents -> repo).
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+from . import paths
 
 
 def _env_path(name: str, default: Path) -> Path:
     value = os.environ.get(name)
     return Path(value).expanduser().resolve() if value else default
+
+
+def _default_runs_dir() -> Path:
+    return paths.home() / "exports" if paths.app_mode() else Path.cwd() / "runs"
 
 
 @dataclass
@@ -23,23 +26,26 @@ class Settings:
       BUSINESS_AGENTS_MODEL       Claude model id (default: claude-opus-5-5)
       BUSINESS_AGENTS_EFFORT      low | medium | high | xhigh | max (default: high)
       BUSINESS_AGENTS_FALLBACKS   "default" to enable server-side refusal fallbacks, "off" to disable
-      BUSINESS_AGENTS_SKILLS_DIR  where SKILL.md folders live (default: <repo>/skills)
-      BUSINESS_AGENTS_DATABASE_URL where state is kept (default: SQLite file <repo>/data/business-agents.db;
+      BUSINESS_AGENTS_HOME        base folder for everything below (default: the repo checkout, or
+                                  the per-user app folder in the Mac app / extension; see paths.py)
+      BUSINESS_AGENTS_SKILLS_DIR  where SKILL.md folders live (default: <home>/skills)
+      BUSINESS_AGENTS_DATABASE_URL where state is kept (default: SQLite file <home>/data/business-agents.db;
                                    Postgres: postgresql+psycopg://user:pass@localhost:5432/business_agents)
-      BUSINESS_AGENTS_RUNS_DIR    where `business-agents export` writes markdown copies (default: ./runs)
-      BUSINESS_AGENTS_CONTEXT_DIR business context, e.g. business-profile.md (default: <repo>/context)
+      BUSINESS_AGENTS_RUNS_DIR    where `business-agents export` writes markdown copies
+                                  (default: ./runs, or <home>/exports in app mode)
+      BUSINESS_AGENTS_CONTEXT_DIR business context, e.g. business-profile.md (default: <home>/context)
     """
 
     model: str = field(default_factory=lambda: os.environ.get("BUSINESS_AGENTS_MODEL", "claude-opus-5-5"))
     effort: str = field(default_factory=lambda: os.environ.get("BUSINESS_AGENTS_EFFORT", "high"))
     fallbacks: str = field(default_factory=lambda: os.environ.get("BUSINESS_AGENTS_FALLBACKS", "default"))
     max_tokens: int = 64000
-    skills_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_SKILLS_DIR", _REPO_ROOT / "skills"))
-    runs_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_RUNS_DIR", Path.cwd() / "runs"))
-    context_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_CONTEXT_DIR", _REPO_ROOT / "context"))
+    skills_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_SKILLS_DIR", paths.home() / "skills"))
+    runs_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_RUNS_DIR", _default_runs_dir()))
+    context_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_CONTEXT_DIR", paths.home() / "context"))
     database_url: str = field(
         default_factory=lambda: os.environ.get("BUSINESS_AGENTS_DATABASE_URL")
-        or f"sqlite:///{_REPO_ROOT / 'data' / 'business-agents.db'}"
+        or f"sqlite:///{paths.home() / 'data' / 'business-agents.db'}"
     )
     _store: object = field(default=None, repr=False, compare=False)
 

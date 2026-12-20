@@ -88,8 +88,16 @@ class AgentService:
     def business_profile(self) -> str:
         return self.settings.business_profile() or (
             "No business profile yet. Ask the owner for the basics (what the business does, customers, offers, "
-            "voice) or suggest they fill in context/business-profile.md."
+            "voice), then save it with save_business_profile."
         )
+
+    def save_business_profile(self, content: str) -> dict:
+        if not content.strip():
+            raise ServiceError("The business profile is empty")
+        path = self.settings.context_dir / "business-profile.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content.rstrip() + "\n", encoding="utf-8")
+        return {"saved": str(path)}
 
     # ------------------------------------------------------------------ runs
     def start_run(self, agent: str, title: str, brief: str) -> dict:

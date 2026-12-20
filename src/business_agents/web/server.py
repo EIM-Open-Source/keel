@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import io
 import json
+import platform
 import re
 import shutil
+import subprocess
+import sys
+import threading
 import webbrowser
 import zipfile
 from http import HTTPStatus
@@ -19,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import yaml
 
+from .. import paths
 from ..config import Settings
 from ..service import AgentService, ServiceError
 from ..skills import load_skill, parse_frontmatter
@@ -229,9 +234,89 @@ class Api:
             "skills_dir": str(self.skills_dir),
             "config_path": str(desktop.config_path()),
             "installed": desktop.is_installed(),
+            "extension_installed": desktop.extension_installed(),
             "snippet": desktop.snippet(self.settings),
             "backend": self.settings.store().backend,
+            **self.app_info(),
         }
+
+    # -- Mac app / extension helpers ----------------------------------------------
+    def app_info(self) -> dict:
+        exe = Path(sys.executable).resolve()
+        return {
+            "app_mode": paths.app_mode(),
+            "frozen": paths.is_frozen(),
+            "platform": platform.system(),
+            "home": str(paths.home()),
+            # A frozen Mac app run from the DMG or Downloads moves later; Claude would lose it.
+            "app_location_ok": not paths.is_frozen() or platform.system() != "Darwin" or str(exe).startswith("/Applications/"),
+            "can_restart_claude": platform.system() == "Darwin",
+        }
+
+    def setup_status(self) -> dict:
+        from .. import desktop
+
+        profile = self.read_profile()
+        return {
+            **self.app_info(),
+            "profile_filled": profile["filled"],
+            "claude_connected": desktop.is_installed() or desktop.extension_installed(),
+            "runs": len(self.service.list_runs()),
+            "agents": len(self.service.list_agents()),
+        }
+
+    def connect_claude(self) -> dict:
+        from .. import desktop
+
+        if desktop.extension_installed():
+            return {"connected": True, "note": "The Business Agents extension is already installed in Claude Desktop."}
+        try:
+            path, backup = desktop.install(self.settings)
+        except ValueError as exc:
+            raise ApiError(str(exc)) from exc
+        return {"connected": True, "config_path": str(path), "backup": str(backup) if backup else None}
+
+    def restart_claude(self) -> dict:
+        if platform.system() != "Darwin":
+            raise ApiError("Restarting Claude Desktop from here only works on macOS; quit and reopen it yourself.")
+        subprocess.run(["osascript", "-e", 'quit app "Claude"'], check=False, timeout=20)
+        subprocess.Popen(["/bin/sh", "-c", "sleep 2; open -a Claude"])
+        return {"restarting": True}
+
+    def read_profile(self) -> dict:
+        path = self.settings.context_dir / "business-profile.md"
+        content = path.read_text(encoding="utf-8") if path.exists() else ""
+        # "Filled" = at least a business name was written after "- Name:".
+        filled = bool(re.search(r"^- Name:[ \t]*\S", content, re.M))
+        return {"path": str(path), "content": content, "filled": filled}
+
+    def write_profile(self, content: str) -> dict:
+        if not content.strip():
+            raise ApiError("The profile is empty")
+        path = self.settings.context_dir / "business-profile.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content if content.endswith("\n") else content + "\n", encoding="utf-8")
+        return self.read_profile()
+
+    def save_skill_zip(self, name: str) -> dict:
+        """For the Mac app's web view, which can't download files: save to ~/Downloads."""
+        folder = self._skill_folder(name)
+        downloads = Path.home() / "Downloads"
+        downloads.mkdir(exist_ok=True)
+        target = downloads / f"{folder.name}.zip"
+        target.write_bytes(package_skill_zip(folder))
+        if platform.system() == "Darwin":
+            subprocess.run(["open", "-R", str(target)], check=False)
+        return {"saved": str(target)}
+
+    def open_in_browser(self, url: str) -> dict:
+        """Open one of our own pages (or claude.ai) in the user's normal browser."""
+        parsed = urlparse(url)
+        local = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
+        if not (local or (parsed.scheme == "https" and parsed.hostname in {"claude.ai", "claude.com"})):
+            raise ApiError("Only local or claude.ai links can be opened")
+        paths.open_url(url)
+        return {"opened": url}
 
 
 def make_handler(api: Api):
@@ -239,7 +324,7 @@ def make_handler(api: Api):
         server_version = "BusinessAgentsUI/0.1"
 
         def log_message(self, fmt, *args):  # quieter console
-            if not self.path.startswith("/api/"):
+            if getattr(self.server, "quiet", False) or not self.path.startswith("/api/"):
                 return
             super().log_message(fmt, *args)
 
@@ -310,6 +395,24 @@ def make_handler(api: Api):
                     return self._json(api.save_run_document(int(m.group(1)), b.get("name", ""), b.get("content", "")))
                 if method == "GET" and path == "/api/desktop":
                     return self._json(api.desktop_info())
+                if method == "GET" and path == "/api/setup":
+                    return self._json(api.setup_status())
+                if method == "POST" and path == "/api/desktop/connect":
+                    self._body()
+                    return self._json(api.connect_claude())
+                if method == "POST" and path == "/api/desktop/restart":
+                    self._body()
+                    return self._json(api.restart_claude())
+                if method == "GET" and path == "/api/profile":
+                    return self._json(api.read_profile())
+                if method == "PUT" and path == "/api/profile":
+                    return self._json(api.write_profile(self._body().get("content", "")))
+                m = re.fullmatch(r"/api/package/([^/]+)/save", path)
+                if method == "POST" and m:
+                    self._body()
+                    return self._json(api.save_skill_zip(unquote(m.group(1))))
+                if method == "POST" and path == "/api/open":
+                    return self._json(api.open_in_browser(self._body().get("url", "")))
                 raise ApiError("Not found", HTTPStatus.NOT_FOUND)
             except ApiError as exc:
                 self._json({"error": str(exc)}, exc.status)
@@ -334,6 +437,21 @@ def make_handler(api: Api):
             self._dispatch("POST")
 
     return Handler
+
+
+def start_server(settings: Settings | None = None, host: str = "127.0.0.1", port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
+    """Start the UI in a background thread and return (server, url). Prints nothing, so it is
+    safe inside the MCP server. If ``port`` is taken, a free port is used instead."""
+    settings = settings or Settings()
+    handler = make_handler(Api(settings))
+    try:
+        httpd = ThreadingHTTPServer((host, port), handler)
+    except OSError:
+        httpd = ThreadingHTTPServer((host, 0), handler)
+    httpd.daemon_threads = True
+    httpd.quiet = True  # type: ignore[attr-defined]
+    threading.Thread(target=httpd.serve_forever, name="business-agents-ui", daemon=True).start()
+    return httpd, f"http://localhost:{httpd.server_address[1]}"
 
 
 def serve(settings: Settings | None = None, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:

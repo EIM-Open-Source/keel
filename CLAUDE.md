@@ -14,3 +14,7 @@
 - Never publish to an external platform (event platforms, CMSs, social) without the user's
   explicit approval of the final content.
 - Tests: `pytest` (no API key needed; uses a fake LLM). Keep them passing when adding agents.
+- Paths come from `paths.py`: repo checkout for developers, a per-user folder in app mode
+  (Mac app / `.mcpb` extension). Don't hard-code repo-relative paths elsewhere.
+- Packaging lives in `packaging/` (`build_mcpb.py`, `macos/` PyInstaller spec + DMG script).
+  When you add an MCP tool, add it to `TOOLS` in `build_mcpb.py` (a test checks they match).

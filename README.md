@@ -38,7 +38,44 @@ The markdown is the single source of truth: improve a stage file once and both w
 Every stage ends with **Open questions** — decisions only the business owner can make — and
 the agents never invent facts, quotes, stats or confirmed speakers.
 
-## Quick start
+## Install without a terminal
+
+Two downloads, from the [Releases page](https://github.com/EIM-Open-Source/business-agents/releases)
+(built by `.github/workflows/package.yml`). Pick **one**: both use the same data folder, and
+installing both would give Claude the same tools twice.
+
+| | **Mac app** (`.dmg`) | **Claude Desktop extension** (`.mcpb`) |
+|---|---|---|
+| Install | Open the DMG, drag **Business Agents** to **Applications**, open it | Double-click the file (or drag it onto Claude Desktop → Settings → Extensions) and click Install |
+| Connect Claude | Click **Connect to Claude Desktop** in the app, then **Restart Claude Desktop** | Nothing — it is already connected |
+| Dashboard | Built into the app window (**Open in browser ↗** if you prefer) | Ask Claude to *"open the business agents dashboard"* |
+| Platforms | macOS 12+, Apple silicon | macOS, Windows, Linux (Claude Desktop installs Python for it) |
+
+Then, in Claude Desktop: *"Use my business agents to write a blog post answering the question
+customers ask us most."* The first time, Claude can interview you and save your business profile.
+
+Your agents, profile and runs live in one folder, which updates never overwrite:
+`~/Library/Application Support/Business Agents` (macOS), `%APPDATA%\Business Agents` (Windows),
+`~/.local/share/business-agents` (Linux).
+
+> **Unsigned builds:** until the project has an Apple Developer ID, macOS will warn that the app
+> is from an unidentified developer. Right-click the app → **Open** → **Open** the first time
+> (or System Settings → Privacy & Security → **Open Anyway**). Add the signing secrets listed in
+> the workflow file to build signed, notarized DMGs.
+
+### Building the packages yourself
+
+```bash
+make mcpb    # dist/business-agents-<version>.mcpb   (needs Node.js for the mcpb packer)
+make dmg     # dist/business-agents-<version>-macos-arm64.dmg   (on a Mac)
+make app-dev # run the app from source (native window with pywebview, otherwise your browser)
+```
+
+The app is one program with two modes: double-clicked it shows the dashboard; started as
+`Business Agents mcp` (which is what Claude Desktop runs after you click Connect) it is the
+MCP server. Pushing a tag like `v0.2.0` builds both packages in CI and attaches them to a release.
+
+## Quick start (developers)
 
 ```bash
 git clone <this repo> && cd business-agents
@@ -189,7 +226,8 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [ ] Image/video generation hooks (e.g. Canva) for the media stage
 - [x] Local UI to browse, edit and create agents and view runs
 - [x] MCP server for Claude Desktop, with runs stored in SQLite or Postgres
-- [ ] One-click Claude Desktop extension (.mcpb) so non-technical users skip the terminal
+- [x] One-click Claude Desktop extension (.mcpb) and a Mac app (.dmg) so non-technical users skip the terminal
+- [ ] Signed + notarized Mac builds (needs an Apple Developer ID), Intel/universal build, Windows installer
 - [ ] Database migrations (Alembic) once the schema starts changing
 - [ ] More agents: newsletter, social, webinar follow-up, case study, sales one-pager
 

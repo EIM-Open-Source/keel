@@ -10,6 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from . import paths
 from .config import Settings
 
 SERVER_NAME = "business-agents"
@@ -26,7 +27,13 @@ def config_path() -> Path:
 
 
 def server_entry(settings: Settings | None = None) -> dict:
-    """The mcpServers entry: this venv's Python runs the server, with absolute paths everywhere."""
+    """The mcpServers entry.
+
+    From the Mac app: the app's own executable with ``mcp`` (it finds its data folder itself).
+    From a checkout: this venv's Python runs the server, with absolute paths everywhere.
+    """
+    if paths.is_frozen():
+        return {"command": sys.executable, "args": ["mcp"]}
     settings = settings or Settings()
     return {
         "command": sys.executable,
@@ -42,6 +49,15 @@ def server_entry(settings: Settings | None = None) -> dict:
 
 def snippet(settings: Settings | None = None) -> str:
     return json.dumps({"mcpServers": {SERVER_NAME: server_entry(settings)}}, indent=2)
+
+
+def extension_installed() -> bool:
+    """True if the Business Agents Claude Desktop extension (.mcpb) looks installed."""
+    folder = config_path().parent / "Claude Extensions"
+    try:
+        return any("business-agents" in p.name for p in folder.iterdir() if p.is_dir())
+    except OSError:
+        return False
 
 
 def is_installed(path: Path | None = None) -> bool:

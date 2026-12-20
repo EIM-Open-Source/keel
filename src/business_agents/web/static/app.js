@@ -1,7 +1,9 @@
 // Business Agents UI — no framework, no build step.
 "use strict";
 
-const state = { skills: [], info: {}, dirty: false };
+const state = { skills: [], info: {}, dirty: false, setup: null };
+// Inside the Mac app's window (WKWebView) downloads and new tabs don't work, so we route around them.
+const inAppWindow = new URLSearchParams(location.search).get("shell") === "app";
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -172,7 +174,7 @@ async function viewSkill(name, file) {
     ${skill.error ? `<p class="badge err" style="display:inline-block;padding:6px 10px">⚠ ${esc(skill.error)}</p>` : ""}
     <div class="toolbar">
       ${skill.is_agent ? `<button class="btn" onclick="openNewStage('${name}')">+ Add stage</button>` : ""}
-      <a class="btn" href="/api/package/${name}.zip">⬇ Download skill (.zip)</a>
+      ${dlLink(name, "⬇ Download skill (.zip)", "btn")}
       <a class="btn" href="#/desktop">How to use in Claude Desktop</a>
     </div>
     ${skill.is_agent ? `<h2>Workflow</h2><div class="pipeline">
@@ -329,18 +331,22 @@ async function openRunDoc(run, name, version, mode = "preview") {
 async function viewDesktop() {
   highlightNav("desktop");
   const info = await api("/api/desktop");
-  const dl = state.skills.map((s) => `<a class="btn small" href="/api/package/${s.name}.zip">⬇ ${esc(s.name)}.zip</a>`).join(" ");
+  const dl = state.skills.map((s) => dlLink(s.name, `⬇ ${esc(s.name)}.zip`, "btn small")).join(" ");
   $("#main").innerHTML = `
     <h1>Use these agents in Claude Desktop</h1>
     <p class="muted" style="max-width:820px">The agents are Claude skills plus a local <strong>MCP server</strong>. Connected to Claude Desktop, Claude runs the agents on your computer:
       it loads each stage's instructions, saves every draft and approval in your database (${esc(info.backend)}), and you can follow along on the <a href="#/runs">Runs</a> page. No API key needed — Claude Desktop does the writing.</p>
 
     <div class="option"><h3>Option 1 — Connect the MCP server <span class="tag">recommended</span>
-      ${info.installed ? '<span class="tag" style="background:var(--blue-soft);color:var(--blue)">✓ connected in config</span>' : ""}</h3>
+      ${info.installed || info.extension_installed ? `<span class="tag" style="background:var(--blue-soft);color:var(--blue)">✓ ${info.extension_installed ? "extension installed" : "connected in config"}</span>` : ""}</h3>
       <ol>
-        <li>In a terminal, in this folder, run:<pre class="cmd">make install-desktop</pre>
-          It adds <code>business-agents</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).</li>
-        <li><strong>Quit and reopen Claude Desktop.</strong></li>
+        ${info.app_mode
+          ? `<li>${connectButton(info)} It adds <code>business-agents</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).</li>
+             <li><strong>Quit and reopen Claude Desktop.</strong> ${info.can_restart_claude ? `<button class="btn small" onclick="restartClaude()">Restart Claude Desktop for me</button>` : ""}</li>`
+          : `<li>In a terminal, in this folder, run:<pre class="cmd">make install-desktop</pre>
+          It adds <code>business-agents</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).
+          Or install the one-click extension: <code>make mcpb</code> and double-click <code>dist/business-agents.mcpb</code>.</li>
+        <li><strong>Quit and reopen Claude Desktop.</strong></li>`}
         <li>Start a chat, click <strong>+</strong> and pick <em>business-agents → Blogging Agent / Event Agent / Business Orchestrator</em>, or just ask:
           <em>“Use my business agents to plan a virtual workshop for accountants in March.”</em></li>
         <li>Claude works one stage at a time and asks for your approval. Keep this page open on <a href="#/runs">Runs</a> to watch it fill in; edit any draft here and Claude will see the new version.</li>
@@ -348,16 +354,110 @@ async function viewDesktop() {
       <details><summary class="muted">Prefer to edit the config yourself? Add this under <code>mcpServers</code></summary><pre class="cmd">${esc(info.snippet)}</pre></details>
     </div>
 
-    <div class="option"><h3>Option 2 — Claude Code (in Claude Desktop or the terminal)</h3>
+    ${info.app_mode ? "" : `<div class="option"><h3>Option 2 — Claude Code (in Claude Desktop or the terminal)</h3>
       <p>Open this folder in Claude Code. The skills load from <code>.claude/skills</code> and the same MCP server is configured in <code>.mcp.json</code>, so runs land in the same database.</p>
-      <pre class="cmd">${esc(info.repo_dir)}</pre></div>
+      <pre class="cmd">${esc(info.repo_dir)}</pre></div>`}
 
-    <div class="option"><h3>Option 3 — Upload the skills to Claude.ai / Claude Desktop chat (no MCP)</h3>
+    <div class="option"><h3>Option ${info.app_mode ? 2 : 3} — Upload the skills to Claude.ai / Claude Desktop chat (no MCP)</h3>
       <p>For people who only want the instructions: download a skill and add it under Settings → Capabilities → Skills. Work stays in the chat (not in your database).</p>
       <p>${dl}</p></div>
 
     <div class="option"><h3>Then: connect your tools</h3>
       <p>Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…). The agents ask before publishing anything.</p></div>`;
+}
+
+// ---------------------------------------------------------------- app helpers
+function dlLink(name, label, cls) {
+  if (inAppWindow) return `<button class="${cls}" onclick="saveZip('${name}')">${label}</button>`;
+  return `<a class="${cls}" href="/api/package/${name}.zip">${label}</a>`;
+}
+
+window.saveZip = async (name) => {
+  try { const r = await api(`/api/package/${name}/save`, { method: "POST", body: {} }); toast(`Saved to ${r.saved}`); }
+  catch (e) { toast(e.message, true); }
+};
+
+window.openInBrowser = async () => {
+  try { await api("/api/open", { method: "POST", body: { url: location.origin + "/" + location.hash } }); }
+  catch (e) { toast(e.message, true); }
+};
+
+function connectButton(info) {
+  if (info.extension_installed) return `<span class="tag ok">✓ Extension installed</span>`;
+  return info.installed
+    ? `<button class="btn" onclick="connectClaude()">Reconnect</button> <span class="tag ok">✓ Connected</span>`
+    : `<button class="btn primary" onclick="connectClaude()">Connect to Claude Desktop</button>`;
+}
+
+window.connectClaude = async () => {
+  try {
+    const r = await api("/api/desktop/connect", { method: "POST", body: {} });
+    toast(r.note || "Connected — now restart Claude Desktop");
+    route();
+  } catch (e) { toast(e.message, true); }
+};
+
+window.restartClaude = async () => {
+  try { await api("/api/desktop/restart", { method: "POST", body: {} }); toast("Restarting Claude Desktop…"); }
+  catch (e) { toast(e.message, true); }
+};
+
+window.copyText = async (btn) => {
+  const text = btn.parentElement.querySelector("q").textContent;
+  try { await navigator.clipboard.writeText(text); toast("Copied — paste it into Claude"); }
+  catch { toast("Select the text and copy it"); }
+};
+
+async function viewWelcome() {
+  highlightNav("welcome");
+  const s = await api("/api/setup");
+  state.setup = s;
+  const step = (done, n, title, body) => `
+    <div class="step ${done ? "done" : ""}"><div class="dot">${done ? "✓" : n}</div>
+      <div><h3>${title}</h3>${body}</div></div>`;
+  const prompt = (t) => `<div class="try"><q>${esc(t)}</q><button class="btn small" onclick="copyText(this)">Copy</button></div>`;
+  $("#main").innerHTML = `
+    <h1>Welcome to Business Agents</h1>
+    <p class="muted" style="max-width:760px">Specialist AI agents for your business — a blogging agent, an event agent and a coordinator —
+      that run inside <strong>Claude Desktop</strong>. Three steps and you're going. Everything stays on this computer${s.app_mode ? ` in <code>${esc(s.home)}</code>` : ""}.</p>
+    ${s.app_location_ok ? "" : `<p class="warn">Move <strong>Business Agents</strong> into your <strong>Applications</strong> folder first, then open it from there — Claude Desktop needs to find it in the same place every time.</p>`}
+    <div class="steps">
+      ${step(s.profile_filled, 1, "Tell the agents about your business",
+        `<p class="muted">Your customers, offers and tone of voice. Every agent reads this, so posts and events sound like you.</p>
+         <a class="btn ${s.profile_filled ? "" : "primary"}" href="#/profile">${s.profile_filled ? "Edit business profile" : "Fill in business profile"}</a>
+         <span class="muted small">— or skip it and Claude will interview you the first time.</span>`)}
+      ${step(s.claude_connected, 2, "Connect Claude Desktop",
+        `<p class="muted">Don't have it yet? <a href="https://claude.ai/download" target="_blank" rel="noopener" onclick="if(inAppWindow){event.preventDefault();api('/api/open',{method:'POST',body:{url:'https://claude.ai/download'}})}">Download Claude Desktop</a> and sign in first.</p>
+         ${s.app_mode || s.claude_connected ? connectButton({ installed: s.claude_connected, extension_installed: false }) : `<a class="btn primary" href="#/desktop">See how to connect</a>`}
+         ${s.claude_connected && s.can_restart_claude ? `<button class="btn" onclick="restartClaude()">Restart Claude Desktop</button>` : ""}
+         <p class="muted small">After connecting, quit and reopen Claude Desktop once.</p>`)}
+      ${step(s.runs > 0, 3, "Ask Claude for something",
+        `<p class="muted">In a new Claude chat, try one of these. Claude works one stage at a time and asks for your OK; watch progress under <a href="#/runs">Runs</a>.</p>
+         ${prompt("Use my business agents to write a blog post answering the question customers ask us most.")}
+         ${prompt("Use my business agents to plan a free 45-minute webinar for new customers next month.")}
+         ${prompt("Use my business agents: interview me and fill in my business profile.")}`)}
+    </div>
+    <p class="muted small" style="margin-top:28px">${s.agents} agents ready · ${s.runs} runs so far · <a href="#/">browse and edit the agents</a></p>`;
+}
+
+async function viewProfile() {
+  highlightNav("profile");
+  const p = await api("/api/profile");
+  state.doc = null;
+  $("#main").innerHTML = `
+    <h1>Business profile</h1>
+    <p class="muted" style="max-width:760px">Every agent reads this before it starts. Fill in what you can — short answers are fine. Saved to <code>${esc(p.path)}</code>.</p>
+    <div class="doc">
+      <div class="doc-head"><span class="path">business-profile.md</span>
+        <span class="spacer"></span><button class="btn primary" id="save-profile">Save</button></div>
+      <textarea class="editor" id="profile-editor" spellcheck="true">${esc(p.content)}</textarea>
+    </div>`;
+  const ed = $("#profile-editor");
+  ed.oninput = () => (state.dirty = true);
+  $("#save-profile").onclick = async () => {
+    try { await api("/api/profile", { method: "PUT", body: { content: ed.value } }); state.dirty = false; toast("Saved"); }
+    catch (e) { toast(e.message, true); }
+  };
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -411,6 +511,8 @@ async function route() {
     if (parts[0] === "skill") await viewSkill(parts[1], parts[2] ? decodeURIComponent(parts.slice(2).join("/")) : undefined);
     else if (parts[0] === "runs") await viewRuns(parts[1]);
     else if (parts[0] === "desktop") await viewDesktop();
+    else if (parts[0] === "welcome") await viewWelcome();
+    else if (parts[0] === "profile") await viewProfile();
     else viewOverview();
   } catch (e) {
     toast(e.message, true);
@@ -423,4 +525,6 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "s" && state.doc && state.dirty) { e.preventDefault(); saveDoc(); }
 });
 
+if (inAppWindow) $("#open-browser-btn").hidden = false;
+$("#open-browser-btn").onclick = window.openInBrowser;
 loadSkills().then(route).catch((e) => toast(e.message, true));

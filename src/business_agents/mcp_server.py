@@ -13,10 +13,12 @@ Never print to stdout in this process: stdout carries the MCP protocol.
 from __future__ import annotations
 
 import functools
+import threading
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from . import paths
 from .config import Settings
 from .service import AgentService, ServiceError
 
@@ -34,6 +36,9 @@ How to run an agent:
 5. Never skip the owner's review, never invent facts, and never publish to an external
    platform unless the owner explicitly approves.
 Runs can be resumed later with list_runs and get_run.
+If there is no business profile yet, offer to interview the owner and save it with
+save_business_profile. open_dashboard opens the local dashboard where they can watch runs and
+edit agents.
 """
 
 
@@ -52,6 +57,8 @@ def _reported(fn):
 
 def build_server(settings: Settings | None = None) -> MCPServer:
     service = AgentService(settings, source="mcp")
+    dashboard: dict = {}
+    dashboard_lock = threading.Lock()
     server = MCPServer(name="business-agents", title="Business Agents", instructions=INSTRUCTIONS, version="0.1.0")
 
     # ------------------------------------------------------------------ discovery
@@ -164,6 +171,29 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         """Write the latest version of every document in a run to a folder of markdown files."""
         return service.export_run(run_id)
 
+    @server.tool()
+    @_reported
+    def save_business_profile(content: str) -> dict:
+        """Replace the business profile (markdown) that every agent reads: the business, customers,
+        offers, voice, channels. Show the owner the text and get their OK before saving."""
+        return service.save_business_profile(content)
+
+    @server.tool()
+    def open_dashboard(page: str = "") -> dict:
+        """Open the Business Agents dashboard in the owner's browser (runs, agents, skill editor).
+
+        Args:
+            page: Optional page: "runs", "runs/<run_id>", or "" for the agent overview.
+        """
+        from .web.server import start_server
+
+        with dashboard_lock:
+            if "url" not in dashboard:
+                dashboard["httpd"], dashboard["url"] = start_server(service.settings)
+        url = f"{dashboard['url']}/#/{page.strip('/')}" if page else dashboard["url"]
+        opened = paths.open_url(url)
+        return {"url": url, "opened": opened, "note": "Give the owner this link too. The dashboard runs while Claude Desktop keeps this server open."}
+
     # ------------------------------------------------------------------ prompts
     # One prompt per agent: in Claude Desktop they appear in the "+" menu under this server.
     for agent in service.list_agents():
@@ -193,6 +223,8 @@ def _add_agent_prompt(server: MCPServer, agent: dict) -> None:
 
 
 def main() -> None:
+    if paths.app_mode():
+        paths.seed_home()
     build_server().run("stdio")
 
 
