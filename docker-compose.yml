@@ -1,0 +1,23 @@
+# Optional Postgres for Business Agents. Start with `make db-up` (it also points .env at it).
+# Local development credentials only: the port is bound to 127.0.0.1, not your network.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: business-agents-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agents
+      POSTGRES_PASSWORD: agents
+      POSTGRES_DB: business_agents
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - business-agents-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agents -d business_agents"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  business-agents-pg:

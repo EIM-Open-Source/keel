@@ -1,13 +1,11 @@
 import json
-from pathlib import Path
 
-from business_agents.config import Settings
 from business_agents.pipeline import AgentRunner
 from business_agents.review import Decision
 from business_agents.skills import discover_agents
 from business_agents.workspace import RunWorkspace
 
-SKILLS = Path(__file__).resolve().parents[1] / "skills"
+from conftest import SKILLS
 
 
 class FakeLLM:
@@ -33,44 +31,57 @@ class ScriptedReviewer:
         return self.decisions.pop(0) if self.decisions else Decision("approve")
 
 
-def make(tmp_path, agent="blog-agent", reviewer=None):
-    settings = Settings(skills_dir=SKILLS, runs_dir=tmp_path, context_dir=tmp_path / "ctx")
+def make(settings, agent="blog-agent", reviewer=None):
     skill = discover_agents(SKILLS)[agent]
     llm = FakeLLM()
-    ws = RunWorkspace.create(tmp_path, agent, "Test run")
+    notes = []
+    ws = RunWorkspace.create(settings.store(), agent, "Test run")
     ws.save_brief("Write about onboarding.")
-    return AgentRunner(skill, llm, settings, reviewer), llm, ws
+    return AgentRunner(skill, llm, settings, reviewer, notify=notes.append), llm, ws, notes
 
 
-def test_runs_all_stages_and_passes_earlier_output_forward(tmp_path):
-    runner, llm, ws = make(tmp_path)
+def test_runs_all_stages_and_passes_earlier_output_forward(settings):
+    runner, llm, ws, _ = make(settings)
     result = runner.run(ws)
     assert result.finished and len(result.completed) == 8
-    assert (ws.path / "01-clarity.md").exists() and (ws.path / "08-promote.md").exists()
+    assert ws.load("01-clarity.md").strip() == "output #1" and ws.load("08-promote.md")
     assert "output #1" in llm.prompts[1]  # clarity output is in the outline prompt
     assert "Write about onboarding." in llm.prompts[0]
+    assert settings.store().get_run(ws.run_id).status == "completed"
 
 
-def test_stop_then_resume_skips_approved_stages(tmp_path):
-    runner, llm, ws = make(tmp_path, reviewer=ScriptedReviewer([Decision("approve"), Decision("stop")]))
+def test_stop_then_resume_skips_approved_stages(settings):
+    runner, llm, ws, _ = make(settings, reviewer=ScriptedReviewer([Decision("approve"), Decision("stop")]))
     result = runner.run(ws)
     assert result.stopped_at == "outline" and result.completed == ["clarity"]
+    assert settings.store().stage_statuses(ws.run_id) == {"clarity": "approved", "outline": "draft"}
 
     runner.reviewer = ScriptedReviewer([])
     calls_before = len(llm.prompts)
-    result = runner.run(ws)
-    assert result.finished
+    resumed = RunWorkspace(settings.store(), ws.run_id)  # e.g. a new process using --resume
+    assert runner.run(resumed).finished
     assert len(llm.prompts) - calls_before == 7  # clarity was not regenerated
 
 
-def test_revision_includes_feedback(tmp_path):
-    runner, llm, ws = make(tmp_path, reviewer=ScriptedReviewer([Decision("revise", "Focus on dentists.")]))
+def test_revision_includes_feedback_and_keeps_versions(settings):
+    runner, llm, ws, _ = make(settings, reviewer=ScriptedReviewer([Decision("revise", "Focus on dentists.")]))
     runner.run(ws, only="clarity")
     assert "Focus on dentists." in llm.prompts[1] and "<previous_attempt>" in llm.prompts[1]
+    store = settings.store()
+    assert store.load_document(ws.run_id, "01-clarity.md", version=1).strip() == "output #1"
+    assert store.load_document(ws.run_id, "01-clarity.md").strip() == "output #2"
 
 
-def test_event_agent_exports_listing_json(tmp_path):
-    runner, _, ws = make(tmp_path, agent="event-agent")
+def test_event_agent_exports_listing_json(settings):
+    runner, _, ws, notes = make(settings, agent="event-agent")
     assert runner.run(ws).finished
-    listing = json.loads((ws.path / "event-listing.json").read_text())
-    assert listing["name"] == "Demo"
+    assert json.loads(ws.load("event-listing.json"))["name"] == "Demo"
+    assert any("event-listing.json" in n for n in notes)
+
+
+def test_export_writes_markdown_files(settings, tmp_path):
+    runner, _, ws, _ = make(settings)
+    runner.run(ws, only="clarity")
+    folder = ws.export(tmp_path / "out")
+    assert (folder / "00-brief.md").read_text().startswith("Write about onboarding.")
+    assert (folder / "01-clarity.md").exists()

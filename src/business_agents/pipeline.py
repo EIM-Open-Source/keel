@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .agents import hooks_for
@@ -27,7 +28,7 @@ class RunResult:
 
     def summary(self) -> str:
         status = "finished" if self.finished else f"stopped at stage '{self.stopped_at}'"
-        return f"{self.agent} {status}. Completed: {', '.join(self.completed) or 'none'}. Files: {self.workspace.path}"
+        return f"{self.agent} {status}. Completed: {', '.join(self.completed) or 'none'}. Saved as {self.workspace.ref}."
 
 
 class AgentRunner:
@@ -37,12 +38,14 @@ class AgentRunner:
         llm: LLM,
         settings: Settings,
         reviewer: Reviewer | None = None,
+        notify: Callable[[str], None] = print,
     ):
         self.agent = agent
         self.llm = llm
         self.settings = settings
         self.reviewer = reviewer or AutoApprove()
         self.hooks = hooks_for(agent.name)
+        self.notify = notify
 
     # ------------------------------------------------------------------ prompts
     def system_prompt(self) -> str:
@@ -94,20 +97,25 @@ class AgentRunner:
                 result.stopped_at = stage.name
                 return result
             result.completed.append(stage.name)
+        if all(ws.is_approved(s.name) for s in self.agent.stages):
+            ws.set_status("completed")
         return result
 
     def _run_stage(self, stage: Stage, ws: RunWorkspace) -> bool:
         previous, feedback = None, ""
         for _ in range(MAX_REVISIONS + 1):
             output = self.llm.complete(self.system_prompt(), self.stage_prompt(stage, ws, previous, feedback))
-            path = ws.save(stage.output, output)
-            decision = self.reviewer.review(stage, output, str(path)) if stage.checkpoint else None
+            ref = ws.save(stage.output, output)
+            ws.mark_draft(stage.name)
+            decision = self.reviewer.review(stage, output, ref) if stage.checkpoint else None
             if decision is None or decision.action == "approve":
-                # The reviewer may have edited the file by hand; hooks see the final version.
-                self.hooks.after_stage(stage, ws.load(stage.output) or output, ws)
+                # The latest saved version is what gets approved (it may have been edited in the UI).
+                for note in self.hooks.after_stage(stage, ws.load(stage.output) or output, ws):
+                    self.notify(note)
                 ws.mark_approved(stage.name)
                 return True
             if decision.action == "stop":
                 return False
+            ws.mark_revising(stage.name, decision.feedback)
             previous, feedback = ws.load(stage.output) or output, decision.feedback
         return False

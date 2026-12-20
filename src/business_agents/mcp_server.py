@@ -1,0 +1,200 @@
+"""MCP server: lets Claude Desktop (or Claude Code) run these agents on your computer.
+
+Claude gets tools to list the agents, load each stage's instructions, save what it writes,
+record approvals and revisions, and read past runs. Everything is stored in the same
+database the local UI shows, so you can watch a run fill in at http://localhost:8765.
+
+Run with ``business-agents mcp`` (stdio). Claude Desktop starts it for you once it is in
+claude_desktop_config.json — see ``business-agents install-desktop``.
+
+Never print to stdout in this process: stdout carries the MCP protocol.
+"""
+
+from __future__ import annotations
+
+import functools
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from .config import Settings
+from .service import AgentService, ServiceError
+
+INSTRUCTIONS = """\
+Business Agents: specialist agents (blogging, events, ...) defined as staged workflows.
+
+How to run an agent:
+1. If unsure which agent fits, call list_agents (or get_orchestrator_guide for multi-agent goals).
+2. Call start_run with the agent, a short title and the owner's brief. It returns the agent's
+   instructions, the business profile and the first stage's instructions.
+3. For each stage: do exactly what the stage instructions say, show the result to the owner,
+   and call save_stage_output with the full deliverable.
+4. If the owner approves, call approve_stage: it returns the next stage. If they give feedback,
+   call request_revision, rewrite the deliverable, and save it again.
+5. Never skip the owner's review, never invent facts, and never publish to an external
+   platform unless the owner explicitly approves.
+Runs can be resumed later with list_runs and get_run.
+"""
+
+
+def _reported(fn):
+    """Send expected problems (unknown agent, wrong stage...) back to Claude as readable errors."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except ServiceError as exc:
+            raise ToolError(str(exc)) from exc
+
+    return wrapper
+
+
+def build_server(settings: Settings | None = None) -> MCPServer:
+    service = AgentService(settings, source="mcp")
+    server = MCPServer(name="business-agents", title="Business Agents", instructions=INSTRUCTIONS, version="0.1.0")
+
+    # ------------------------------------------------------------------ discovery
+    @server.tool()
+    @_reported
+    def list_agents() -> list[dict]:
+        """List the available specialist agents, what each does, and its stages in order."""
+        return service.list_agents()
+
+    @server.tool()
+    @_reported
+    def get_agent(agent: str) -> dict:
+        """Get an agent's full instructions (role, principles, workflow) and its stages.
+
+        Args:
+            agent: Agent name from list_agents, e.g. "blog-agent".
+        """
+        return service.get_agent(agent)
+
+    @server.tool()
+    @_reported
+    def get_orchestrator_guide() -> str:
+        """How to route a business goal to one or more specialist agents and brief them."""
+        return service.orchestrator_instructions()
+
+    @server.tool()
+    @_reported
+    def get_business_profile() -> str:
+        """The business's profile: what it does, customers, offers, voice and channels."""
+        return service.business_profile()
+
+    # ------------------------------------------------------------------ runs
+    @server.tool()
+    @_reported
+    def start_run(agent: str, title: str, brief: str) -> dict:
+        """Start a new run of an agent. Returns the run_id and the first stage's instructions.
+
+        Args:
+            agent: Agent name, e.g. "blog-agent" or "event-agent".
+            title: Short working title, e.g. "How long does onboarding take?".
+            brief: The owner's request with all the context they gave (audience, facts, dates, links).
+        """
+        return service.start_run(agent, title, brief)
+
+    @server.tool()
+    @_reported
+    def save_stage_output(run_id: int, stage: str, content: str) -> dict:
+        """Save the full deliverable for a stage (markdown). Saving again keeps every earlier version.
+
+        Args:
+            run_id: The run's id from start_run.
+            stage: Stage name, e.g. "clarity".
+            content: The complete stage deliverable in markdown.
+        """
+        return service.save_stage_output(run_id, stage, content)
+
+    @server.tool()
+    @_reported
+    def approve_stage(run_id: int, stage: str) -> dict:
+        """Record that the owner approved a stage. Returns the next stage's instructions, or run_complete.
+
+        Only call this after the owner has said they approve.
+        """
+        return service.approve_stage(run_id, stage)
+
+    @server.tool()
+    @_reported
+    def request_revision(run_id: int, stage: str, feedback: str) -> dict:
+        """Record the owner's feedback on a stage. Returns the current output and the feedback to revise with.
+
+        Args:
+            run_id: The run's id.
+            stage: Stage name.
+            feedback: The owner's feedback or answers to open questions, in their words.
+        """
+        return service.request_revision(run_id, stage, feedback)
+
+    @server.tool()
+    @_reported
+    def get_run(run_id: int) -> dict:
+        """A run's brief, stage statuses, documents, and the next stage to work on (to resume a run)."""
+        return service.get_run(run_id)
+
+    @server.tool()
+    @_reported
+    def list_runs(agent: str = "", status: str = "") -> list[dict]:
+        """List runs, newest first.
+
+        Args:
+            agent: Only runs of this agent (optional).
+            status: "active" or "completed" (optional).
+        """
+        return service.list_runs(agent, status)
+
+    @server.tool()
+    @_reported
+    def read_document(run_id: int, name: str, version: int = 0) -> dict:
+        """Read a document from a run, e.g. "01-clarity.md" or "event-listing.json". version 0 = latest."""
+        return service.read_document(run_id, name, version or None)
+
+    @server.tool()
+    @_reported
+    def save_document(run_id: int, name: str, content: str) -> dict:
+        """Save an extra document in a run (notes, research, a revised email...). Plain file name only."""
+        return service.save_document(run_id, name, content)
+
+    @server.tool()
+    @_reported
+    def export_run(run_id: int) -> dict:
+        """Write the latest version of every document in a run to a folder of markdown files."""
+        return service.export_run(run_id)
+
+    # ------------------------------------------------------------------ prompts
+    # One prompt per agent: in Claude Desktop they appear in the "+" menu under this server.
+    for agent in service.list_agents():
+        _add_agent_prompt(server, agent)
+
+    @server.prompt(name="business-orchestrator", title="Business Orchestrator",
+                   description="Describe a goal; Claude picks the right agent(s) and runs them with you.")
+    def orchestrator_prompt(goal: str) -> str:
+        return (
+            f"My goal: {goal}\n\nUse the business-agents tools. First call get_orchestrator_guide and list_agents, "
+            "decide which agent(s) fit, confirm the plan with me in one or two sentences, then start_run and work "
+            "through each stage with my review."
+        )
+
+    return server
+
+
+def _add_agent_prompt(server: MCPServer, agent: dict) -> None:
+    def prompt(brief: str) -> str:
+        return (
+            f"Run the {agent['title']} ({agent['name']}) with me.\n\nMy brief: {brief}\n\n"
+            f"Use the business-agents tools: call start_run with agent=\"{agent['name']}\", then do one stage at a time, "
+            "save each with save_stage_output, and wait for my approval or feedback before moving on."
+        )
+
+    server.prompt(name=agent["name"], title=agent["title"], description=agent["description"][:300])(prompt)
+
+
+def main() -> None:
+    build_server().run("stdio")
+
+
+if __name__ == "__main__":
+    main()

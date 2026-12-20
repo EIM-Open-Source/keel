@@ -242,27 +242,88 @@ async function saveDoc() {
   }
 }
 
-async function viewRuns() {
+const STATUS_LABEL = { approved: "approved", draft: "waiting for review", revising: "being revised", pending: "not started" };
+
+async function viewRuns(runId) {
   highlightNav("runs");
-  const { runs } = await api("/api/runs");
+  const { runs, backend } = await api("/api/runs");
   if (!runs.length) {
-    $("#main").innerHTML = `<h1>Runs</h1><div class="empty" style="margin-top:16px">No runs yet. Start one with <code>make blog BRIEF="..."</code>, <code>make event BRIEF="..."</code> or <code>make chat</code>.<br>Each stage's output appears here as it's saved (folder: <code>${esc(state.info.runs_dir)}</code>).</div>`;
+    $("#main").innerHTML = `<h1>Runs</h1><div class="empty" style="margin-top:16px">No runs yet.<br><br>
+      In Claude Desktop, pick an agent from the <strong>+</strong> menu under <em>business-agents</em> (see <a href="#/desktop">setup</a>),
+      or in a terminal run <code>make blog BRIEF="..."</code>.<br>Runs appear here as soon as the first stage is saved.</div>`;
     return;
   }
-  $("#main").innerHTML = `<h1>Runs</h1><p class="muted">Outputs saved by agents, newest first. ✓ = stage approved.</p>
+  runId = Number(runId) || runs[0].run_id;
+  $("#main").innerHTML = `<div style="display:flex;align-items:baseline;gap:12px"><h1>Runs</h1><span class="badge">${esc(backend)}</span>
+    <button class="btn small" style="margin-left:auto" onclick="route()">↻ Refresh</button></div>
     <div class="runs"><div>${runs.map((r) => {
       const skill = state.skills.find((s) => s.name === r.agent);
-      const approvedFiles = new Set((skill?.stages || []).filter((s) => r.approved_stages.includes(s.name)).map((s) => s.output));
-      return `<div class="run"><h4>${esc(r.title)}</h4><div class="muted" style="font-size:12.5px">${esc(r.agent)} · ${esc(r.created_at)} · ${r.approved_stages.length}/${skill?.stages.length ?? "?"} stages</div>
-        <div class="files">${r.files.map((f) => `<a data-file="${esc(r.path + "/" + f)}" class="${approvedFiles.has(f) ? "ok" : ""}">${esc(f)}</a>`).join("")}</div></div>`;
-    }).join("")}</div><div id="run-doc"><div class="empty">Pick a file to read it.</div></div></div>`;
-  $("#main").querySelectorAll("[data-file]").forEach((a) => (a.onclick = async () => {
-    $("#main").querySelectorAll("[data-file]").forEach((x) => x.classList.toggle("active", x === a));
-    const { content } = await api(`/api/run-file?path=${encodeURIComponent(a.dataset.file)}`);
-    const isJson = a.dataset.file.endsWith(".json");
-    $("#run-doc").innerHTML = `<div class="doc"><div class="doc-head"><span class="path">runs/${esc(a.dataset.file)}</span></div>
-      <div class="doc-body md">${isJson ? `<pre><code>${esc(content)}</code></pre>` : markdown(content)}</div></div>`;
-  }));
+      return `<a class="run run-link ${r.run_id === runId ? "active" : ""}" href="#/runs/${r.run_id}">
+        <h4>${esc(r.title)}</h4>
+        <div class="muted" style="font-size:12.5px">#${r.run_id} · ${esc(r.agent)} · via ${esc(r.source)}</div>
+        <div class="progress"><span style="width:${Math.round((100 * r.approved_stages.length) / (skill?.stages.length || 1))}%"></span></div>
+        <div class="muted" style="font-size:12px">${r.status === "completed" ? "✓ completed" : `${r.approved_stages.length}/${skill?.stages.length ?? "?"} stages approved`} · ${esc(r.updated_at.slice(0, 16).replace("T", " "))}</div>
+      </a>`;
+    }).join("")}</div><div id="run-detail"></div></div>`;
+  await showRun(runId);
+}
+
+async function showRun(runId, openName) {
+  const run = await api(`/api/runs/${runId}`);
+  const docs = Object.fromEntries(run.documents.map((d) => [d.name, d]));
+  const stageRows = run.stages.map((s, i) => {
+    const doc = docs[s.output];
+    return `<div class="stage-row ${s.status}">
+      <span class="num">${s.status === "approved" ? "✓" : i + 1}</span>
+      <span class="name">${esc(s.name)}</span>
+      <span class="st">${STATUS_LABEL[s.status] || esc(s.status)}</span>
+      ${doc ? `<a data-doc="${esc(s.output)}">open${doc.versions > 1 ? ` · ${doc.versions} versions` : ""}</a>` : ""}
+    </div>`;
+  }).join("");
+  const stageOutputs = new Set(run.stages.map((s) => s.output));
+  const extra = run.documents.filter((d) => !stageOutputs.has(d.name));
+  $("#run-detail").innerHTML = `
+    <div class="doc"><div class="doc-body">
+      <h2 style="margin-top:0">${esc(run.title)}</h2>
+      <p class="muted" style="margin-top:-6px">Run #${run.run_id} · ${esc(run.agent)} · ${esc(run.status)}${run.next_stage ? ` · next: <strong>${esc(run.next_stage.stage)}</strong>` : ""}</p>
+      <div class="stage-list">${stageRows}</div>
+      ${extra.length ? `<div class="muted" style="margin-top:10px;font-size:13px">Other documents: ${extra.map((d) => `<a data-doc="${esc(d.name)}">${esc(d.name)}</a>`).join(" · ")}</div>` : ""}
+      <details style="margin-top:12px"><summary class="muted">Activity (${run.events.length})</summary>
+        <ul class="activity">${run.events.map((e) => `<li><span class="muted">${esc(e.created_at.slice(0, 16).replace("T", " "))}</span> ${esc(e.kind.replace("_", " "))} ${esc(e.detail)}</li>`).join("")}</ul></details>
+    </div></div>
+    <div id="run-doc" style="margin-top:14px"></div>`;
+  $("#run-detail").querySelectorAll("[data-doc]").forEach((a) => (a.onclick = () => openRunDoc(run, a.dataset.doc)));
+  const first = openName || run.next_stage?.stage && run.stages.find((s) => s.name === run.next_stage.stage)?.output;
+  const pick = first && docs[first] ? first : [...run.stages].reverse().find((s) => docs[s.output])?.output || "00-brief.md";
+  if (docs[pick]) await openRunDoc(run, pick);
+}
+
+async function openRunDoc(run, name, version, mode = "preview") {
+  const meta = run.documents.find((d) => d.name === name);
+  const doc = await api(`/api/runs/${run.run_id}/document?name=${encodeURIComponent(name)}${version ? `&version=${version}` : ""}`);
+  const isJson = name.endsWith(".json");
+  const versions = meta ? Array.from({ length: meta.versions }, (_, i) => meta.versions - i) : [];
+  $("#run-doc").innerHTML = `<div class="doc">
+    <div class="doc-head"><span class="path">#${run.run_id} · ${esc(name)}</span>
+      ${versions.length > 1 ? `<select id="ver">${versions.map((v) => `<option value="${v}" ${String(v) === String(doc.version) || (doc.version === "latest" && v === meta.versions) ? "selected" : ""}>v${v}${v === meta.versions ? " (latest)" : ""}</option>`).join("")}</select>` : ""}
+      <div class="seg"><button class="${mode === "preview" ? "on" : ""}" data-m="preview">Preview</button><button class="${mode === "edit" ? "on" : ""}" data-m="edit">Edit</button></div>
+      ${mode === "edit" ? '<button class="btn small primary" id="save-run-doc">Save as new version</button>' : ""}
+    </div>
+    ${mode === "edit" ? `<textarea class="editor" spellcheck="false">${esc(doc.content)}</textarea>`
+      : `<div class="doc-body md">${isJson ? `<pre><code>${esc(doc.content)}</code></pre>` : markdown(doc.content)}</div>`}
+  </div>`;
+  document.querySelectorAll(".stage-row a, .run-detail a").forEach((a) => a.classList.toggle("active", a.dataset.doc === name));
+  $("#run-doc").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => openRunDoc(run, name, version, b.dataset.m)));
+  const sel = $("#ver");
+  if (sel) sel.onchange = () => openRunDoc(run, name, sel.value === String(meta.versions) ? undefined : sel.value, mode);
+  const save = $("#save-run-doc");
+  if (save) save.onclick = async () => {
+    try {
+      await api(`/api/runs/${run.run_id}/document`, { method: "PUT", body: { name, content: $("#run-doc textarea").value } });
+      toast("Saved as a new version ✓ — Claude will see it next time it reads the run");
+      await showRun(run.run_id, name);
+    } catch (e) { toast(e.message, true); }
+  };
 }
 
 async function viewDesktop() {
@@ -271,34 +332,32 @@ async function viewDesktop() {
   const dl = state.skills.map((s) => `<a class="btn small" href="/api/package/${s.name}.zip">⬇ ${esc(s.name)}.zip</a>`).join(" ");
   $("#main").innerHTML = `
     <h1>Use these agents in Claude Desktop</h1>
-    <p class="muted" style="max-width:820px">The same skill files power the Python runner, this UI and Claude. Pick the option that fits the person using them.</p>
+    <p class="muted" style="max-width:820px">The agents are Claude skills plus a local <strong>MCP server</strong>. Connected to Claude Desktop, Claude runs the agents on your computer:
+      it loads each stage's instructions, saves every draft and approval in your database (${esc(info.backend)}), and you can follow along on the <a href="#/runs">Runs</a> page. No API key needed — Claude Desktop does the writing.</p>
 
-    <div class="option"><h3>Option 1 — Open this folder in Claude Code (inside Claude Desktop) <span class="tag">recommended</span></h3>
-      <p>Claude Code reads skills from <code>.claude/skills</code>, which in this repo points to <code>skills/</code>. It can also read your business profile and save each stage into <code>runs/</code>, so the <a href="#/runs">Runs</a> page shows progress live.</p>
+    <div class="option"><h3>Option 1 — Connect the MCP server <span class="tag">recommended</span>
+      ${info.installed ? '<span class="tag" style="background:var(--blue-soft);color:var(--blue)">✓ connected in config</span>' : ""}</h3>
       <ol>
-        <li>In Claude Desktop, open the <strong>Code</strong> tab and choose this folder:<pre class="cmd">${esc(info.repo_dir)}</pre></li>
-        <li>Ask in plain language: <em>“Use the blog agent to help me write a post about how long onboarding takes.”</em> or <em>“Plan a virtual workshop for accountants in March.”</em></li>
-        <li>Claude works stage by stage and stops for your review after each one. Edit a stage here, and Claude uses the new version next time.</li>
-      </ol></div>
-
-    <div class="option"><h3>Option 2 — Upload the skills to Claude Desktop / Claude.ai chat</h3>
-      <p>Best for people who just want to chat. Download a skill, then add it in Claude's settings under <strong>Capabilities → Skills</strong> (skills and code execution must be enabled; menu names can change between versions).</p>
-      <p>${dl}</p>
-      <ol>
-        <li>Upload <code>business-orchestrator.zip</code> plus the agents you want.</li>
-        <li>Put your business profile in a Claude <strong>Project</strong> (paste <code>context/business-profile.md</code> into the project knowledge) so every chat knows your voice and offers.</li>
-        <li>Outputs stay in the chat; download or paste them where they need to go.</li>
+        <li>In a terminal, in this folder, run:<pre class="cmd">make install-desktop</pre>
+          It adds <code>business-agents</code> to <code>${esc(info.config_path)}</code> (your other servers are kept and the old file is backed up).</li>
+        <li><strong>Quit and reopen Claude Desktop.</strong></li>
+        <li>Start a chat, click <strong>+</strong> and pick <em>business-agents → Blogging Agent / Event Agent / Business Orchestrator</em>, or just ask:
+          <em>“Use my business agents to plan a virtual workshop for accountants in March.”</em></li>
+        <li>Claude works one stage at a time and asks for your approval. Keep this page open on <a href="#/runs">Runs</a> to watch it fill in; edit any draft here and Claude will see the new version.</li>
       </ol>
-      <p class="muted">The zip leaves out this project's <code>agent:</code> block from <code>SKILL.md</code> (only <code>name</code> and <code>description</code> are kept); the stage table in the body still tells Claude the order.</p></div>
+      <details><summary class="muted">Prefer to edit the config yourself? Add this under <code>mcpServers</code></summary><pre class="cmd">${esc(info.snippet)}</pre></details>
+    </div>
 
-    <div class="option"><h3>Option 3 — Connect Claude Desktop to tools (next step)</h3>
-      <p>To let Claude actually <em>do</em> things — publish to Luma, post to your CMS, schedule social posts, design images — add connectors in Claude Desktop (Settings → Connectors) for the tools you use, such as Google Calendar, Google Drive or Canva. The skills already tell Claude to ask before publishing anything.</p>
-      <p>A natural next addition to this repo is a small <strong>MCP server</strong> that Claude Desktop can connect to: it would list these agents, serve their stages, and save outputs into <code>runs/</code>, so chat users get the same tracked, resumable runs as the Python runner.</p></div>
+    <div class="option"><h3>Option 2 — Claude Code (in Claude Desktop or the terminal)</h3>
+      <p>Open this folder in Claude Code. The skills load from <code>.claude/skills</code> and the same MCP server is configured in <code>.mcp.json</code>, so runs land in the same database.</p>
+      <pre class="cmd">${esc(info.repo_dir)}</pre></div>
 
-    <div class="option"><h3>Prefer the terminal?</h3>
-      <pre class="cmd">make blog BRIEF="Customers keep asking how onboarding works"
-make event BRIEF="Virtual workshop on AI for accountants, late March"
-make chat</pre></div>`;
+    <div class="option"><h3>Option 3 — Upload the skills to Claude.ai / Claude Desktop chat (no MCP)</h3>
+      <p>For people who only want the instructions: download a skill and add it under Settings → Capabilities → Skills. Work stays in the chat (not in your database).</p>
+      <p>${dl}</p></div>
+
+    <div class="option"><h3>Then: connect your tools</h3>
+      <p>Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…). The agents ask before publishing anything.</p></div>`;
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -339,6 +398,7 @@ wireDialog($("#new-stage-dialog"), $("#new-stage-form"), async (v) => {
 $("#new-agent-btn").onclick = window.openNewAgent;
 
 // ---------------------------------------------------------------- router
+window.route = route;
 async function route() {
   if (state.dirty && !confirm("You have unsaved changes. Leave without saving?")) {
     history.replaceState(null, "", state.lastHash);
@@ -349,7 +409,7 @@ async function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/");
   try {
     if (parts[0] === "skill") await viewSkill(parts[1], parts[2] ? decodeURIComponent(parts.slice(2).join("/")) : undefined);
-    else if (parts[0] === "runs") await viewRuns();
+    else if (parts[0] === "runs") await viewRuns(parts[1]);
     else if (parts[0] === "desktop") await viewDesktop();
     else viewOverview();
   } catch (e) {

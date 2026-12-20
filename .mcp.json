@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "business-agents": {
+      "command": ".venv/bin/python",
+      "args": ["-m", "business_agents.mcp_server"]
+    }
+  }
+}

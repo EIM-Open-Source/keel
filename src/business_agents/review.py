@@ -34,7 +34,7 @@ class ConsoleReviewer:
     def review(self, stage: Stage, output: str, path: str) -> Decision:
         if self.show_output:
             print("\n" + "=" * 80 + f"\n{stage.title}\n" + "=" * 80 + f"\n{output}\n")
-        print(f"Saved to {path}  (you can also edit that file directly before approving)")
+        print(f"Saved: {path}  (you can also edit it in the local UI before approving)")
         while True:
             choice = input("[a]pprove, [r]evise with feedback, [s]top here? ").strip().lower()
             if choice in ("a", "approve", ""):

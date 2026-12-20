@@ -24,7 +24,9 @@ class Settings:
       BUSINESS_AGENTS_EFFORT      low | medium | high | xhigh | max (default: high)
       BUSINESS_AGENTS_FALLBACKS   "default" to enable server-side refusal fallbacks, "off" to disable
       BUSINESS_AGENTS_SKILLS_DIR  where SKILL.md folders live (default: <repo>/skills)
-      BUSINESS_AGENTS_RUNS_DIR    where outputs are written (default: ./runs)
+      BUSINESS_AGENTS_DATABASE_URL where state is kept (default: SQLite file <repo>/data/business-agents.db;
+                                   Postgres: postgresql+psycopg://user:pass@localhost:5432/business_agents)
+      BUSINESS_AGENTS_RUNS_DIR    where `business-agents export` writes markdown copies (default: ./runs)
       BUSINESS_AGENTS_CONTEXT_DIR business context, e.g. business-profile.md (default: <repo>/context)
     """
 
@@ -35,6 +37,21 @@ class Settings:
     skills_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_SKILLS_DIR", _REPO_ROOT / "skills"))
     runs_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_RUNS_DIR", Path.cwd() / "runs"))
     context_dir: Path = field(default_factory=lambda: _env_path("BUSINESS_AGENTS_CONTEXT_DIR", _REPO_ROOT / "context"))
+    database_url: str = field(
+        default_factory=lambda: os.environ.get("BUSINESS_AGENTS_DATABASE_URL")
+        or f"sqlite:///{_REPO_ROOT / 'data' / 'business-agents.db'}"
+    )
+    _store: object = field(default=None, repr=False, compare=False)
+
+    def store(self):
+        """The shared Store for this process (created on first use)."""
+        if self._store is None:
+            from .store import Store
+
+            if self.database_url.startswith("sqlite:///"):
+                Path(self.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+            self._store = Store(self.database_url)
+        return self._store
 
     def business_profile(self) -> str:
         """Return the business profile text, or "" if none has been written yet."""

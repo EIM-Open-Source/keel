@@ -58,11 +58,10 @@ or gives feedback (apply the feedback and re-present).
 Read the stage file for the current stage before doing it. If `context/business-profile.md`
 exists in the project, read it first: it holds the business's voice, audience and offers.
 
-If you can write files, keep the run in `runs/blog-agent/<YYYYMMDD-HHMMSS>-<post-slug>/` so it
-can be resumed and shows up in the local UI (`make ui`):
-- `00-brief.md` — the request, in the owner's words.
-- One file per stage, named as the stage's `output` (for example `01-clarity.md`).
-- `run.json` — `{"agent": "blog-agent", "title": "...", "created_at": "<YYYYMMDD-HHMMSS>", "approved_stages": [...]}`;
-  add a stage's name to `approved_stages` when the owner approves it.
+If the **business-agents** MCP tools are available (Claude Desktop or Claude Code with this
+project's MCP server), use them so the run is saved and visible in the local UI:
+`start_run` (agent `blog-agent`) → for each stage `save_stage_output`, then `approve_stage` once
+the owner approves, or `request_revision` with their feedback. Resume earlier work with
+`list_runs` / `get_run`.
 
-Without file access (for example in a chat), present each stage in the conversation instead.
+Without those tools, present each stage in the conversation instead.

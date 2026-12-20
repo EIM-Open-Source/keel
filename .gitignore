@@ -10,3 +10,4 @@ build/
 # Agent outputs and your private business profile stay local by default
 runs/
 context/business-profile.md
+data/

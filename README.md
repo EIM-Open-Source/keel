@@ -42,14 +42,23 @@ the agents never invent facts, quotes, stats or confirmed speakers.
 
 ```bash
 git clone <this repo> && cd business-agents
-make setup        # venv + dependencies + context/business-profile.md + .env
-make auth         # sign in to Claude in your browser (or set ANTHROPIC_API_KEY in .env)
-# fill in context/business-profile.md, then:
+make setup            # venv + dependencies + context/business-profile.md + .env
+make install-desktop  # connect the agents to Claude Desktop (then quit & reopen it)
+make ui               # http://localhost:8765 — see agents, edit skills, watch runs
+```
+
+In Claude Desktop, click **+** → **business-agents** → *Blogging Agent*, *Event Agent* or
+*Business Orchestrator*, or just ask *"Use my business agents to plan a workshop in March."*
+Claude does the writing (no API key needed); every draft, revision and approval is saved
+in your local database and shows up in the UI.
+
+Prefer the terminal (uses the Claude API — `make auth` or `ANTHROPIC_API_KEY` in `.env`)?
+
+```bash
 make blog  BRIEF="Customers keep asking how long onboarding takes"
 make event BRIEF="Virtual workshop on AI for accountants, late March"
-make chat         # talk to the orchestrator; it delegates to the right agent
-make ui           # local web UI: see the agents, edit their skills, read run outputs
-make help         # all targets (test, list, check, clean, ...)
+make chat         # the orchestrator picks the right agent
+make help         # all targets
 ```
 
 Prefer plain Python? `python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"`,
@@ -59,13 +68,13 @@ At every stage you can **approve**, **revise** (type feedback or answers to the 
 questions), or **stop**. You can also edit the saved markdown file directly before approving.
 
 ```bash
-business-agents run blog-agent --resume runs/blog-agent/20261220-...   # pick up where you left off
-business-agents run blog-agent --resume <dir> --only seo               # redo one stage
-business-agents run blog-agent --brief "..." --auto                    # no checkpoints
-business-agents publish-event runs/event-agent/<dir> --platform dry-run
+business-agents runs                                   # list runs (from any source)
+business-agents run blog-agent --resume 12             # pick up run #12 where you left off
+business-agents run blog-agent --resume 12 --only seo  # redo one stage
+business-agents run blog-agent --brief "..." --auto    # no checkpoints
+business-agents export 12                              # write run #12 as markdown files to runs/
+business-agents publish-event 7 --platform dry-run
 ```
-
-Outputs land in `runs/<agent>/<timestamp>-<title>/` — one markdown file per stage.
 
 ## Local UI
 
@@ -84,14 +93,41 @@ Use `make ui PORT=9000` for another port.
 
 ## Using the agents in Claude Desktop
 
-1. **Claude Code in Claude Desktop (recommended):** open this folder in the Code tab. The
-   skills load from `.claude/skills`, Claude reads `context/business-profile.md`, and it saves
-   each stage under `runs/` — open `make ui` alongside to watch the run fill in.
-2. **Claude Desktop / Claude.ai chat:** `make package-skills` (or the download buttons in the
-   UI) creates one zip per skill in `dist/skills/`. Upload them under Settings → Capabilities →
-   Skills, and put your business profile in a Claude Project so every chat knows your business.
-3. **Connectors:** add Claude Desktop connectors for the tools you publish to (calendar,
-   drive, design tools…). The skills tell Claude to ask before publishing anything.
+```
+ Claude Desktop ──(MCP, stdio)──► business-agents MCP server ──► database ◄── local UI (make ui)
+      │                              │                         (SQLite or      ▲
+      └─ does the thinking/writing   └─ serves skills/ stages,  Postgres)      └─ you watch & edit
+                                        stores drafts/approvals
+```
+
+1. **MCP server (recommended):** `make install-desktop` adds the server to Claude Desktop's
+   `claude_desktop_config.json` (macOS, Windows or Linux; other servers are kept and the old
+   file is backed up). Restart Claude Desktop. Claude gets tools such as `list_agents`,
+   `start_run`, `save_stage_output`, `approve_stage`, `request_revision`, `get_run` and
+   `list_runs`, plus one prompt per agent in the **+** menu. `make desktop-config` prints the
+   snippet if you'd rather paste it yourself.
+2. **Claude Code:** open this folder; skills load from `.claude/skills` and `.mcp.json`
+   connects the same MCP server (Claude Code asks you to approve it once).
+3. **Skills only, no MCP:** `make package-skills` (or the UI's download buttons) zips each
+   skill for Settings → Capabilities → Skills. Work then stays in the chat.
+
+Add Claude Desktop connectors for the tools you publish to (calendar, drive, design tools…);
+the agents ask before publishing anything.
+
+## Where state lives: SQLite or Postgres
+
+All state — runs, every version of every stage output, approvals, feedback and an activity
+log — goes through one storage layer (`store.py`, SQLAlchemy), so the database is a setting:
+
+| | **SQLite** (default) | **Postgres** (optional) |
+|---|---|---|
+| Setup | nothing — a file in `data/` | Docker: `make db-up` |
+| Best for | one person on one computer (the giveaway default) | a team sharing state, or a future hosted version |
+| Switch | `make db-down` | `make db-up` (sets `BUSINESS_AGENTS_DATABASE_URL` in `.env`) |
+
+After switching, run `make install-desktop` again so Claude Desktop uses the same database.
+Data isn't copied between them. The skills themselves stay as markdown files in `skills/`
+(easy to edit, review and version in Git) — only run state goes in the database.
 
 ## Configuration
 
@@ -101,7 +137,8 @@ Use `make ui PORT=9000` for another port.
 | `BUSINESS_AGENTS_MODEL` | `claude-opus-5-5` | any Claude model id |
 | `BUSINESS_AGENTS_EFFORT` | `high` | `low` … `max`; lower = faster/cheaper |
 | `BUSINESS_AGENTS_FALLBACKS` | `default` | server-side refusal fallbacks; `off` to disable |
-| `BUSINESS_AGENTS_RUNS_DIR` | `./runs` | where outputs go |
+| `BUSINESS_AGENTS_DATABASE_URL` | SQLite file in `data/` | e.g. `postgresql+psycopg://agents:agents@localhost:5432/business_agents` |
+| `BUSINESS_AGENTS_RUNS_DIR` | `./runs` | where `export` writes markdown copies |
 | `LUMA_API_KEY` | — | for the (stub) Luma publisher |
 
 ## Repository layout
@@ -118,14 +155,21 @@ src/business_agents/
   skills.py        loads SKILL.md + stages from disk
   pipeline.py      runs stages, checkpoints, revisions, resume
   orchestrator.py  top-level agent (Claude tool use → specialist agents)
+  mcp_server.py    MCP server for Claude Desktop / Claude Code
+  service.py       run operations shared by the MCP server and the UI
+  store.py         database layer (SQLite or Postgres via SQLAlchemy)
+  desktop.py       installs the MCP server into Claude Desktop's config
   llm.py           Claude API wrapper (streaming, adaptive thinking, fallbacks)
   review.py        console / auto-approve reviewers
-  workspace.py     run folders on disk
+  workspace.py     a run: brief, stage documents (versioned), approvals
   agents/          optional Python hooks per agent (validate & export JSON)
   integrations/    publishers: dry-run, Luma (stub)
   web/             local UI server + static page (make ui)
   cli.py
-tests/             run without an API key (fake LLM)
+docker-compose.yml optional Postgres (make db-up)
+.mcp.json          MCP server config for Claude Code
+tests/             run without an API key (fake LLM); store tests also run on Postgres
+                   when BUSINESS_AGENTS_TEST_PG_URL is set
 Makefile           setup, test, and run shortcuts (`make help`)
 ```
 
@@ -144,7 +188,9 @@ Makefile           setup, test, and run shortcuts (`make help`)
 - [ ] CMS publishers (WordPress, Webflow, Ghost)
 - [ ] Image/video generation hooks (e.g. Canva) for the media stage
 - [x] Local UI to browse, edit and create agents and view runs
-- [ ] MCP server so Claude Desktop chats can list agents and save runs into `runs/`
+- [x] MCP server for Claude Desktop, with runs stored in SQLite or Postgres
+- [ ] One-click Claude Desktop extension (.mcpb) so non-technical users skip the terminal
+- [ ] Database migrations (Alembic) once the schema starts changing
 - [ ] More agents: newsletter, social, webinar follow-up, case study, sales one-pager
 
 ## License

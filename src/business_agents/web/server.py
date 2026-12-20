@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import yaml
 
 from ..config import Settings
+from ..service import AgentService, ServiceError
 from ..skills import load_skill, parse_frontmatter
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -122,6 +123,7 @@ class Api:
         self.settings = settings
         self.skills_dir = settings.skills_dir
         self.runs_dir = settings.runs_dir
+        self.service = AgentService(settings, source="ui")
 
     def _skill_folder(self, name: str) -> Path:
         if not NAME_RE.match(name):
@@ -133,7 +135,7 @@ class Api:
 
     def list_skills(self) -> dict:
         skills = [skill_summary(p.parent) for p in sorted(self.skills_dir.glob("*/SKILL.md"))]
-        return {"skills": skills, "skills_dir": str(self.skills_dir), "runs_dir": str(self.runs_dir)}
+        return {"skills": skills, "skills_dir": str(self.skills_dir)}
 
     def read_skill_file(self, rel: str) -> dict:
         path = _within(self.skills_dir, rel)
@@ -196,43 +198,42 @@ class Api:
         skill_md.write_text(_dump_skill_md(meta, body), encoding="utf-8")
         return {"skill": skill_summary(folder), "file": f"{skill}/stages/{filename}"}
 
-    def list_runs(self) -> dict:
-        """Run folders are runs/<agent>/<run>/. run.json is optional (Claude chats may not write one)."""
-        runs = []
-        if self.runs_dir.exists():
-            folders = [d for d in self.runs_dir.glob("*/*") if d.is_dir()]
-            for run in sorted(folders, key=lambda d: d.name, reverse=True):
-                meta_file = run / "run.json"
-                meta = {}
-                if meta_file.exists():
-                    try:
-                        meta = json.loads(meta_file.read_text(encoding="utf-8"))
-                    except json.JSONDecodeError:
-                        meta = {}
-                runs.append(
-                    {
-                        "path": run.relative_to(self.runs_dir).as_posix(),
-                        "agent": meta.get("agent", run.parent.name),
-                        "title": meta.get("title", run.name),
-                        "created_at": meta.get("created_at", ""),
-                        "approved_stages": meta.get("approved_stages", []),
-                        "files": sorted(f.name for f in run.iterdir() if f.is_file() and f.name != "run.json"),
-                    }
-                )
-        return {"runs": runs}
+    # -- runs (database) --------------------------------------------------------
+    def _guard(self, fn, *args):
+        try:
+            return fn(*args)
+        except ServiceError as exc:
+            raise ApiError(str(exc), HTTPStatus.NOT_FOUND) from exc
 
-    def read_run_file(self, rel: str) -> dict:
-        path = _within(self.runs_dir, rel)
-        if not path.is_file():
-            raise ApiError("File not found", HTTPStatus.NOT_FOUND)
-        return {"path": rel, "content": path.read_text(encoding="utf-8")}
+    def list_runs(self) -> dict:
+        return {"runs": self.service.list_runs(), "backend": self.settings.store().backend}
+
+    def get_run(self, run_id: int) -> dict:
+        run = self._guard(self.service.get_run, run_id)
+        run["events"] = self.service.run_events(run_id)
+        return run
+
+    def read_run_document(self, run_id: int, name: str, version: int | None) -> dict:
+        return self._guard(self.service.read_document, run_id, name, version)
+
+    def save_run_document(self, run_id: int, name: str, content: str) -> dict:
+        if not content.strip():
+            raise ApiError("Document is empty")
+        return self._guard(self.service.save_document, run_id, name, content)
 
     def desktop_info(self) -> dict:
-        repo = self.skills_dir.parent
-        return {"repo_dir": str(repo), "skills_dir": str(self.skills_dir)}
+        from .. import desktop
+
+        return {
+            "repo_dir": str(self.skills_dir.parent),
+            "skills_dir": str(self.skills_dir),
+            "config_path": str(desktop.config_path()),
+            "installed": desktop.is_installed(),
+            "snippet": desktop.snippet(self.settings),
+            "backend": self.settings.store().backend,
+        }
 
 
-# ---------------------------------------------------------------------------- HTTP
 def make_handler(api: Api):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BusinessAgentsUI/0.1"
@@ -297,8 +298,16 @@ def make_handler(api: Api):
                                       {"Content-Disposition": f'attachment; filename="{folder.name}.zip"'})
                 if method == "GET" and path == "/api/runs":
                     return self._json(api.list_runs())
-                if method == "GET" and path == "/api/run-file":
-                    return self._json(api.read_run_file(q.get("path", "")))
+                m = re.fullmatch(r"/api/runs/(\d+)", path)
+                if method == "GET" and m:
+                    return self._json(api.get_run(int(m.group(1))))
+                m = re.fullmatch(r"/api/runs/(\d+)/document", path)
+                if method == "GET" and m:
+                    version = int(q["version"]) if q.get("version", "").isdigit() else None
+                    return self._json(api.read_run_document(int(m.group(1)), q.get("name", ""), version))
+                if method == "PUT" and m:
+                    b = self._body()
+                    return self._json(api.save_run_document(int(m.group(1)), b.get("name", ""), b.get("content", "")))
                 if method == "GET" and path == "/api/desktop":
                     return self._json(api.desktop_info())
                 raise ApiError("Not found", HTTPStatus.NOT_FOUND)
@@ -332,7 +341,8 @@ def serve(settings: Settings | None = None, host: str = "127.0.0.1", port: int =
     httpd = ThreadingHTTPServer((host, port), make_handler(Api(settings)))
     url = f"http://localhost:{port}"
     print(f"Business Agents UI running at {url}  (Ctrl-C to stop)")
-    print(f"Skills: {settings.skills_dir}\nRuns:   {settings.runs_dir}")
+    store = settings.store()
+    print(f"Skills:   {settings.skills_dir}\nDatabase: {store.backend} ({store.engine.url.render_as_string(hide_password=True)})")
     if open_browser:
         webbrowser.open(url)
     try:

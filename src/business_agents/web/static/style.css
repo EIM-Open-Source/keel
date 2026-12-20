@@ -124,3 +124,21 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
   .layout { grid-template-columns: 1fr; } .sidebar { display: none; }
   .runs { grid-template-columns: 1fr; } main { padding: 20px; }
 }
+
+/* run detail */
+a.run-link { display: block; text-decoration: none; color: inherit; }
+a.run-link:hover, a.run-link.active { border-color: var(--accent); }
+.progress { height: 5px; background: var(--bg); border-radius: 99px; margin: 8px 0 4px; overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--green); }
+.stage-list { display: flex; flex-direction: column; gap: 4px; }
+.stage-row { display: grid; grid-template-columns: 28px 120px 1fr auto; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; font-size: 14px; }
+.stage-row .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 700; }
+.stage-row.approved .num { background: var(--green-soft); color: var(--green); }
+.stage-row.draft .num, .stage-row.revising .num { background: var(--accent-soft); color: var(--accent); }
+.stage-row .name { font-weight: 600; }
+.stage-row .st { color: var(--muted); font-size: 13px; }
+.stage-row.draft .st, .stage-row.revising .st { color: var(--accent); font-weight: 500; }
+.stage-row a, .run-detail a, [data-doc] { cursor: pointer; color: var(--blue); font-size: 13px; }
+.stage-row a.active { font-weight: 700; }
+.activity { font-size: 13px; padding-left: 18px; max-height: 220px; overflow-y: auto; }
+select#ver { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }

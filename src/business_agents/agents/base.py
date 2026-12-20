@@ -8,7 +8,11 @@ if TYPE_CHECKING:
 
 
 class AgentHooks:
-    """Override ``after_stage`` to add code that runs when a stage is approved."""
+    """Override ``after_stage`` to add code that runs when a stage is approved.
 
-    def after_stage(self, stage: "Stage", output: str, ws: "RunWorkspace") -> None:
-        return None
+    Return short messages for the person (they are shown in the CLI, UI or Claude). Never
+    print: the MCP server talks to Claude Desktop over stdout.
+    """
+
+    def after_stage(self, stage: "Stage", output: str, ws: "RunWorkspace") -> list[str]:
+        return []

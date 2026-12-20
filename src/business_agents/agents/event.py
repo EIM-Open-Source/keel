@@ -9,17 +9,18 @@ LISTING_KEYS = {"name", "summary", "description_markdown", "format", "start_at",
 
 
 class EventHooks(AgentHooks):
-    def after_stage(self, stage, output, ws) -> None:
+    def after_stage(self, stage, output, ws) -> list[str]:
         if stage.name not in ("listing", "publish"):
-            return
+            return []
         listing = extract_json_block(output)
         if listing is None:
-            print(f"⚠️  {stage.name} stage had no listing JSON.")
-            return
+            return [f"⚠️ The {stage.name} stage had no ```json listing."]
+        notes = []
         missing = LISTING_KEYS - listing.keys()
         if missing:
-            print(f"⚠️  Event listing is missing keys: {sorted(missing)}")
+            notes.append(f"⚠️ Event listing is missing keys: {sorted(missing)}")
         ws.save("event-listing.json", json.dumps(listing, indent=2, ensure_ascii=False))
-        print(f"✅ Event listing saved to {ws.path / 'event-listing.json'}")
+        notes.append(f"✅ Event listing saved to {ws.ref} as event-listing.json")
         if stage.name == "publish":
-            print("   Push it to your event platform with:  business-agents publish-event " + str(ws.path))
+            notes.append(f"Push it to your event platform with: business-agents publish-event {ws.run_id}")
+        return notes

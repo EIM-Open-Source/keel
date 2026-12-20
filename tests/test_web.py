@@ -10,17 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from business_agents.config import Settings
 from business_agents.web.server import Api, ApiError, make_handler, package_skill_zip
 
 REPO = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
-def api(tmp_path):
+def api(tmp_path, settings):
     shutil.copytree(REPO / "skills", tmp_path / "skills")
     shutil.copytree(REPO / "templates", tmp_path / "templates")
-    return Api(Settings(skills_dir=tmp_path / "skills", runs_dir=tmp_path / "runs", context_dir=tmp_path))
+    settings.skills_dir = tmp_path / "skills"
+    return Api(settings)
 
 
 def test_lists_agents_and_orchestrator(api):
@@ -95,15 +95,16 @@ def test_http_server_serves_ui_and_blocks_foreign_hosts(api):
         httpd.shutdown()
 
 
-def test_runs_listed_with_or_without_run_json(api):
-    with_meta = api.runs_dir / "blog-agent" / "20261220-100000-a"
-    with_meta.mkdir(parents=True)
-    (with_meta / "run.json").write_text('{"agent": "blog-agent", "title": "A", "approved_stages": ["clarity"]}')
-    (with_meta / "01-clarity.md").write_text("# Clarity")
-    bare = api.runs_dir / "event-agent" / "20261220-110000-b"
-    bare.mkdir(parents=True)
-    (bare / "01-concept.md").write_text("# Concept")
-    runs = {r["title"]: r for r in api.list_runs()["runs"]}
-    assert runs["A"]["approved_stages"] == ["clarity"] and runs["A"]["files"] == ["01-clarity.md"]
-    assert runs["20261220-110000-b"]["agent"] == "event-agent"
-    assert "Clarity" in api.read_run_file("blog-agent/20261220-100000-a/01-clarity.md")["content"]
+def test_runs_api_reads_database(api):
+    run_id = api.service.start_run("blog-agent", "A", "brief")["run_id"]
+    api.service.save_stage_output(run_id, "clarity", "# Clarity")
+    api.service.approve_stage(run_id, "clarity")
+    runs = api.list_runs()["runs"]
+    assert runs[0]["title"] == "A" and runs[0]["approved_stages"] == ["clarity"]
+    run = api.get_run(run_id)
+    assert run["stages"][0]["status"] == "approved" and run["events"]
+    assert "Clarity" in api.read_run_document(run_id, "01-clarity.md", None)["content"]
+    api.save_run_document(run_id, "01-clarity.md", "# Clarity (edited in UI)")
+    assert api.read_run_document(run_id, "01-clarity.md", 2)["content"].startswith("# Clarity (edited")
+    with pytest.raises(ApiError):
+        api.get_run(424242)

@@ -1,14 +1,17 @@
-"""A run's folder on disk: the brief, one markdown file per stage, and run metadata.
+"""A run: its brief, one document per stage (every version kept), and stage approvals.
 
-Saving every stage means a run can be stopped, reviewed by a human, and resumed later.
+Backed by the database (see store.py), so the CLI, the local UI and the MCP server used by
+Claude Desktop all see the same runs. ``export`` writes a markdown copy to a folder.
 """
 
 from __future__ import annotations
 
-import json
 import re
-from datetime import datetime, timezone
 from pathlib import Path
+
+from .store import Run, Store
+
+BRIEF = "00-brief.md"
 
 
 def slugify(text: str, max_len: int = 50) -> str:
@@ -17,55 +20,57 @@ def slugify(text: str, max_len: int = 50) -> str:
 
 
 class RunWorkspace:
-    def __init__(self, path: Path):
-        self.path = Path(path)
-        self.path.mkdir(parents=True, exist_ok=True)
+    def __init__(self, store: Store, run_id: int, source: str = "cli"):
+        self.store = store
+        self.run_id = run_id
+        self.source = source
+        self.run: Run = store.get_run(run_id)  # raises KeyError for unknown ids
 
     @classmethod
-    def create(cls, runs_dir: Path, agent_name: str, title: str) -> "RunWorkspace":
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        ws = cls(Path(runs_dir) / agent_name / f"{stamp}-{slugify(title)}")
-        ws.write_meta({"agent": agent_name, "title": title, "created_at": stamp, "approved_stages": []})
-        return ws
+    def create(cls, store: Store, agent_name: str, title: str, source: str = "cli") -> "RunWorkspace":
+        return cls(store, store.create_run(agent_name, title, source).id, source)
+
+    @property
+    def ref(self) -> str:
+        return f"run #{self.run_id}"
 
     # --- brief ---------------------------------------------------------------
-    @property
-    def brief_path(self) -> Path:
-        return self.path / "00-brief.md"
-
     def save_brief(self, brief: str) -> None:
-        self.brief_path.write_text(brief.strip() + "\n", encoding="utf-8")
+        self.save(BRIEF, brief)
 
     def load_brief(self) -> str:
-        return self.brief_path.read_text(encoding="utf-8") if self.brief_path.exists() else ""
+        return self.load(BRIEF) or ""
 
-    # --- stage outputs ---------------------------------------------------------
-    def save(self, filename: str, content: str) -> Path:
-        out = self.path / filename
-        out.write_text(content.strip() + "\n", encoding="utf-8")
-        return out
+    # --- documents -------------------------------------------------------------
+    def save(self, name: str, content: str) -> str:
+        """Save a new version of a document; returns a human-readable reference."""
+        version = self.store.save_document(self.run_id, name, content.strip() + "\n", self.source)
+        return f"{self.ref} · {name} (v{version})"
 
-    def load(self, filename: str) -> str | None:
-        p = self.path / filename
-        return p.read_text(encoding="utf-8") if p.exists() else None
+    def load(self, name: str) -> str | None:
+        return self.store.load_document(self.run_id, name)
 
-    # --- metadata ----------------------------------------------------------------
-    @property
-    def meta_path(self) -> Path:
-        return self.path / "run.json"
+    # --- stages ----------------------------------------------------------------
+    def mark_draft(self, stage_name: str) -> None:
+        self.store.set_stage(self.run_id, stage_name, "draft")
 
-    def read_meta(self) -> dict:
-        return json.loads(self.meta_path.read_text(encoding="utf-8")) if self.meta_path.exists() else {}
-
-    def write_meta(self, meta: dict) -> None:
-        self.meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    def mark_revising(self, stage_name: str, feedback: str) -> None:
+        self.store.set_stage(self.run_id, stage_name, "revising", feedback)
 
     def mark_approved(self, stage_name: str) -> None:
-        meta = self.read_meta()
-        approved = meta.setdefault("approved_stages", [])
-        if stage_name not in approved:
-            approved.append(stage_name)
-        self.write_meta(meta)
+        self.store.set_stage(self.run_id, stage_name, "approved")
 
     def is_approved(self, stage_name: str) -> bool:
-        return stage_name in self.read_meta().get("approved_stages", [])
+        return self.store.stage_statuses(self.run_id).get(stage_name) == "approved"
+
+    def set_status(self, status: str) -> None:
+        self.store.set_run_status(self.run_id, status)
+
+    # --- export ----------------------------------------------------------------
+    def export(self, runs_dir: Path) -> Path:
+        """Write the latest version of every document to runs/<agent>/<id>-<slug>/."""
+        folder = Path(runs_dir) / self.run.agent / f"{self.run_id:04d}-{slugify(self.run.title)}"
+        folder.mkdir(parents=True, exist_ok=True)
+        for doc in self.store.list_documents(self.run_id):
+            (folder / doc["name"]).write_text(self.load(doc["name"]) or "", encoding="utf-8")
+        return folder

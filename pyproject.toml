@@ -12,13 +12,17 @@ license = "MIT"
 dependencies = [
     "anthropic>=2.23",
     "pyyaml>=6",
+    "sqlalchemy>=2.0",
+    "mcp>=2.4,<3",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+postgres = ["psycopg[binary]>=3.1"]
 
 [project.scripts]
 business-agents = "business_agents.cli:main"
+business-agents-mcp = "business_agents.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/business_agents"]

@@ -1,0 +1,224 @@
+"""State storage: runs, stage status, every version of every document, and an activity log.
+
+One code path for both databases (SQLAlchemy Core):
+
+* SQLite (default) — a single file, nothing to install. Right for one person on one machine.
+* Postgres — set BUSINESS_AGENTS_DATABASE_URL=postgresql+psycopg://... (see docker-compose.yml).
+  Right when several people or services share the same state.
+
+Tables are created automatically on first use.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    event,
+    func,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy.engine import Engine
+
+metadata = MetaData()
+
+runs = Table(
+    "runs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("agent", String(100), nullable=False, index=True),
+    Column("title", String(300), nullable=False),
+    Column("status", String(20), nullable=False, default="active"),  # active | completed | stopped
+    Column("source", String(20), nullable=False, default="cli"),  # cli | mcp | ui | chat
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+run_stages = Table(
+    "run_stages",
+    metadata,
+    Column("run_id", Integer, ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True),
+    Column("stage", String(100), primary_key=True),
+    Column("status", String(20), nullable=False, default="draft"),  # draft | revising | approved
+    Column("feedback", Text),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+documents = Table(
+    "documents",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", Integer, ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("name", String(200), nullable=False),  # e.g. 00-brief.md, 01-clarity.md, event-listing.json
+    Column("version", Integer, nullable=False),
+    Column("content", Text, nullable=False),
+    Column("source", String(20), nullable=False, default="cli"),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("run_id", "name", "version", name="uq_document_version"),
+)
+
+events = Table(
+    "events",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", Integer, ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("kind", String(50), nullable=False),
+    Column("detail", Text, nullable=False, default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(value: datetime | None) -> str:
+    if value is None:
+        return ""
+    if value.tzinfo is None:  # SQLite returns naive datetimes; we always store UTC
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat(timespec="seconds")
+
+
+@dataclass
+class Run:
+    id: int
+    agent: str
+    title: str
+    status: str
+    source: str
+    created_at: str
+    updated_at: str
+
+
+class Store:
+    def __init__(self, url: str):
+        self.url = url
+        self.engine: Engine = create_engine(url, future=True)
+        if url.startswith("sqlite"):
+            # Several processes (UI, MCP server, CLI) may use the file at once.
+            @event.listens_for(self.engine, "connect")
+            def _sqlite_pragmas(conn, _record):
+                cur = conn.cursor()
+                cur.execute("PRAGMA journal_mode=WAL")
+                cur.execute("PRAGMA busy_timeout=5000")
+                cur.execute("PRAGMA foreign_keys=ON")
+                cur.close()
+
+        metadata.create_all(self.engine)
+
+    @property
+    def backend(self) -> str:
+        return self.engine.dialect.name
+
+    # ------------------------------------------------------------------ runs
+    def create_run(self, agent: str, title: str, source: str = "cli") -> Run:
+        now = _now()
+        with self.engine.begin() as conn:
+            run_id = conn.execute(
+                insert(runs).values(agent=agent, title=title, status="active", source=source, created_at=now, updated_at=now)
+            ).inserted_primary_key[0]
+            conn.execute(insert(events).values(run_id=run_id, kind="run_started", detail=title, created_at=now))
+        return self.get_run(run_id)
+
+    def get_run(self, run_id: int) -> Run:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(runs).where(runs.c.id == run_id)).mappings().first()
+        if row is None:
+            raise KeyError(f"No run #{run_id}")
+        return Run(**{**row, "created_at": _iso(row["created_at"]), "updated_at": _iso(row["updated_at"])})
+
+    def list_runs(self, agent: str | None = None, status: str | None = None, limit: int = 100) -> list[Run]:
+        q = select(runs).order_by(runs.c.id.desc()).limit(limit)
+        if agent:
+            q = q.where(runs.c.agent == agent)
+        if status:
+            q = q.where(runs.c.status == status)
+        with self.engine.connect() as conn:
+            rows = conn.execute(q).mappings().all()
+        return [Run(**{**r, "created_at": _iso(r["created_at"]), "updated_at": _iso(r["updated_at"])}) for r in rows]
+
+    def set_run_status(self, run_id: int, status: str) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(update(runs).where(runs.c.id == run_id).values(status=status, updated_at=_now()))
+            conn.execute(insert(events).values(run_id=run_id, kind=f"run_{status}", detail="", created_at=_now()))
+
+    def _touch(self, conn, run_id: int) -> None:
+        conn.execute(update(runs).where(runs.c.id == run_id).values(updated_at=_now()))
+
+    # ------------------------------------------------------------------ documents
+    def save_document(self, run_id: int, name: str, content: str, source: str = "cli") -> int:
+        """Store a new version of a document; returns the version number."""
+        with self.engine.begin() as conn:
+            latest = conn.execute(
+                select(func.max(documents.c.version)).where(documents.c.run_id == run_id, documents.c.name == name)
+            ).scalar()
+            version = (latest or 0) + 1
+            conn.execute(
+                insert(documents).values(run_id=run_id, name=name, version=version, content=content, source=source, created_at=_now())
+            )
+            self._touch(conn, run_id)
+        return version
+
+    def load_document(self, run_id: int, name: str, version: int | None = None) -> str | None:
+        q = select(documents.c.content).where(documents.c.run_id == run_id, documents.c.name == name)
+        q = q.where(documents.c.version == version) if version else q.order_by(documents.c.version.desc()).limit(1)
+        with self.engine.connect() as conn:
+            return conn.execute(q).scalar()
+
+    def list_documents(self, run_id: int) -> list[dict]:
+        """Latest version info for each document in a run."""
+        q = (
+            select(documents.c.name, func.max(documents.c.version).label("versions"), func.max(documents.c.created_at).label("updated_at"))
+            .where(documents.c.run_id == run_id)
+            .group_by(documents.c.name)
+            .order_by(documents.c.name)
+        )
+        with self.engine.connect() as conn:
+            return [{"name": r.name, "versions": r.versions, "updated_at": _iso(r.updated_at)} for r in conn.execute(q)]
+
+    # ------------------------------------------------------------------ stages
+    def set_stage(self, run_id: int, stage: str, status: str, feedback: str | None = None) -> None:
+        now = _now()
+        with self.engine.begin() as conn:
+            exists = conn.execute(
+                select(run_stages.c.stage).where(run_stages.c.run_id == run_id, run_stages.c.stage == stage)
+            ).first()
+            values = {"status": status, "updated_at": now}
+            if feedback is not None:
+                values["feedback"] = feedback
+            if exists:
+                conn.execute(update(run_stages).where(run_stages.c.run_id == run_id, run_stages.c.stage == stage).values(**values))
+            else:
+                conn.execute(insert(run_stages).values(run_id=run_id, stage=stage, **values))
+            detail = stage + (f": {feedback}" if feedback else "")
+            conn.execute(insert(events).values(run_id=run_id, kind=f"stage_{status}", detail=detail, created_at=now))
+            self._touch(conn, run_id)
+
+    def stage_statuses(self, run_id: int) -> dict[str, str]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(run_stages.c.stage, run_stages.c.status).where(run_stages.c.run_id == run_id))
+            return {r.stage: r.status for r in rows}
+
+    # ------------------------------------------------------------------ events
+    def log(self, run_id: int, kind: str, detail: str = "") -> None:
+        with self.engine.begin() as conn:
+            conn.execute(insert(events).values(run_id=run_id, kind=kind, detail=detail, created_at=_now()))
+
+    def list_events(self, run_id: int, limit: int = 200) -> list[dict]:
+        q = select(events).where(events.c.run_id == run_id).order_by(events.c.id.desc()).limit(limit)
+        with self.engine.connect() as conn:
+            return [{"kind": r.kind, "detail": r.detail, "created_at": _iso(r.created_at)} for r in conn.execute(q)]

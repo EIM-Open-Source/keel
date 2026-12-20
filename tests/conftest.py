@@ -1,0 +1,41 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from business_agents.config import Settings
+
+REPO = Path(__file__).resolve().parents[1]
+SKILLS = REPO / "skills"
+
+# Store tests also run against Postgres when this is set, e.g.
+# BUSINESS_AGENTS_TEST_PG_URL=postgresql+psycopg://agents:agents@localhost:5432/business_agents
+PG_URL = os.environ.get("BUSINESS_AGENTS_TEST_PG_URL")
+
+
+@pytest.fixture
+def settings(tmp_path):
+    """Settings with an empty SQLite database in a temp folder (never the real data/)."""
+    return Settings(
+        skills_dir=SKILLS,
+        runs_dir=tmp_path / "runs",
+        context_dir=tmp_path / "ctx",
+        database_url=f"sqlite:///{tmp_path / 'test.db'}",
+    )
+
+
+def _reset_pg(url: str) -> None:
+    from business_agents.store import Store, metadata
+
+    store = Store(url)
+    metadata.drop_all(store.engine)
+    metadata.create_all(store.engine)
+
+
+@pytest.fixture(params=["sqlite"] + (["postgres"] if PG_URL else []))
+def store_settings(request, settings):
+    """Like ``settings`` but parametrized over every available database backend."""
+    if request.param == "postgres":
+        _reset_pg(PG_URL)
+        settings.database_url = PG_URL
+    return settings

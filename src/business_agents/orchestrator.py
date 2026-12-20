@@ -76,7 +76,7 @@ class Orchestrator:
 
     def run_agent(self, agent: str, title: str, brief: str) -> str:
         skill = self.agents[agent]
-        ws = RunWorkspace.create(self.settings.runs_dir, agent, title)
+        ws = RunWorkspace.create(self.settings.store(), agent, title, source="chat")
         ws.save_brief(brief)
         print(f"\n▶ Handing off to {skill.title}: {title}")
         result = AgentRunner(skill, self.llm, self.settings, self.reviewer).run(ws)

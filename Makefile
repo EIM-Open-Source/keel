@@ -6,14 +6,16 @@ BIN    := $(VENV)/bin
 PROFILE := context/business-profile.md
 
 .DEFAULT_GOAL := help
-.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat clean distclean
+.PHONY: help setup venv install profile env auth check test list ui package-skills blog event chat mcp install-desktop desktop-config db-info db-up db-down clean distclean
+
+PG_URL := postgresql+psycopg://agents:agents@localhost:5432/business_agents
 
 help: ## Show this help
 	@echo "Business Agents"
 	@echo ""
 	@echo "Usage: make <target> [BRIEF=\"...\"]"
 	@echo ""
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 	@echo ""
 	@echo "First time? Run: make setup"
 
@@ -22,8 +24,8 @@ setup: install profile env check ## One-step setup: venv, dependencies, business
 	@echo "✅ Setup complete. Next steps:"
 	@echo "   1. Edit $(PROFILE) with your business details"
 	@echo "   2. Sign in to Claude: make auth   (or put ANTHROPIC_API_KEY in .env)"
-	@echo "   3. See your agents: make ui"
-	@echo "   4. Try one: make blog BRIEF=\"Customers keep asking how onboarding works\""
+	@echo "   3. Connect Claude Desktop: make install-desktop   (then restart Claude Desktop)"
+	@echo "   4. See your agents and runs: make ui"
 
 $(BIN)/python:
 	@$(PYTHON) -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"' \
@@ -56,20 +58,20 @@ check: ## Check that credentials and the business profile are in place
 	else echo "⚠️  No Claude credentials yet: run 'make auth' or set ANTHROPIC_API_KEY in .env"; fi
 	@[ -f $(PROFILE) ] && echo "✅ $(PROFILE) exists" || echo "⚠️  No business profile: run 'make profile'"
 
+# The CLI reads .env-style variables from the environment; load .env if present.
+RUN = set -a; [ -f .env ] && . ./.env; set +a; $(BIN)/business-agents
+
 test: install ## Run the test suite (no API key needed)
 	$(BIN)/pytest -q
 
 list: install ## List the available agents
-	@$(BIN)/business-agents list
+	@$(RUN) list
 
 ui: install ## Open the local web UI (browse, visualize and edit agents)
-	@$(BIN)/business-agents ui $(if $(PORT),--port $(PORT))
+	@$(RUN) ui $(if $(PORT),--port $(PORT))
 
 package-skills: install ## Zip each skill into dist/skills/ for Claude Desktop / Claude.ai
 	@$(BIN)/business-agents package-skills
-
-# The CLI reads .env-style variables from the environment; load .env if present.
-RUN = set -a; [ -f .env ] && . ./.env; set +a; $(BIN)/business-agents
 
 blog: install ## Run the blogging agent:  make blog BRIEF="..."
 	@$(RUN) run blog-agent $(if $(BRIEF),--brief "$(BRIEF)")
@@ -79,6 +81,34 @@ event: install ## Run the event agent:     make event BRIEF="..."
 
 chat: install ## Talk to the orchestrator, which picks the right agent
 	@$(RUN) chat
+
+mcp: install ## Run the MCP server on stdio (for debugging; Claude Desktop starts it itself)
+	@$(RUN) mcp
+
+install-desktop: install ## Connect the MCP server to Claude Desktop (edits its config, keeps a backup)
+	@$(RUN) install-desktop
+
+desktop-config: install ## Print the Claude Desktop config snippet instead of installing it
+	@$(RUN) install-desktop --print
+
+db-info: install ## Show which database is in use and how many runs it holds
+	@$(RUN) db
+
+db-up: install ## Start Postgres in Docker and switch this project to it
+	@command -v docker >/dev/null 2>&1 || { echo "❌ Docker is not installed. SQLite (the default) needs nothing."; exit 1; }
+	$(BIN)/pip install --quiet -e ".[postgres]"
+	docker compose up -d --wait postgres
+	@[ -f .env ] || cp .env.example .env
+	@if grep -qE '^BUSINESS_AGENTS_DATABASE_URL=' .env; then sed -i.bak 's#^BUSINESS_AGENTS_DATABASE_URL=.*#BUSINESS_AGENTS_DATABASE_URL=$(PG_URL)#' .env && rm -f .env.bak; \
+	else echo 'BUSINESS_AGENTS_DATABASE_URL=$(PG_URL)' >> .env; fi
+	@$(RUN) db
+	@echo "✅ Using Postgres. Run 'make install-desktop' again so Claude Desktop uses it too."
+	@echo "   (Runs saved in the SQLite file are not copied over.)"
+
+db-down: ## Stop the Postgres container and switch back to SQLite (data is kept in a Docker volume)
+	-docker compose down
+	@[ -f .env ] && sed -i.bak '/^BUSINESS_AGENTS_DATABASE_URL=/d' .env && rm -f .env.bak || true
+	@echo "Switched back to SQLite. Run 'make install-desktop' again so Claude Desktop follows."
 
 clean: ## Remove caches and build artifacts (keeps venv, runs/, your profile)
 	rm -rf build dist *.egg-info src/*.egg-info .pytest_cache

@@ -4,9 +4,11 @@
   `name` matching the folder, `description`, and `agent.stages` list) + `stages/NN-<stage>.md`
   (frontmatter `name`, `title`, `output`, `checkpoint`). Python loads these files; don't
   duplicate prompt text in Python.
-- When acting as an agent here, follow its SKILL.md: one stage at a time, save outputs in
-  `runs/<agent-name>/<YYYYMMDD-HHMMSS>-<slug>/` with a `run.json` (see the SKILL.md), stop for
+- When acting as an agent here, follow its SKILL.md: one stage at a time, save each stage with
+  the business-agents MCP tools (`start_run`, `save_stage_output`, `approve_stage`), stop for
   review after each stage, never invent facts.
+- Run state lives in the database via `store.py` (SQLite default, Postgres optional). Keep all
+  SQL in `store.py` and make it work on both; the MCP server must never print to stdout.
 - `make ui` serves `src/business_agents/web/` (stdlib only, localhost only); keep it dependency-free.
 - Read `context/business-profile.md` (if it exists) before doing any agent work.
 - Never publish to an external platform (event platforms, CMSs, social) without the user's

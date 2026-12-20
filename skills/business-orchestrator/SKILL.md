@@ -29,7 +29,8 @@ New specialists added under `skills/` become available automatically.
    constraints, deadline, links/material from the owner, and what "done" looks like.
    Include relevant details from `context/business-profile.md` if it exists.
 4. **Run.** Hand the brief to the specialist and let it work through its stages with the
-   owner's review at each checkpoint.
+   owner's review at each checkpoint. If the business-agents MCP tools are available, use
+   `list_agents` and `start_run` so every run is saved and can be resumed.
 5. **Connect the outputs.** Pass relevant outputs from one specialist into the next brief.
 6. **Report.** Summarise what was produced, where it was saved, and what still needs the
    owner (open questions, unconfirmed decisions, publishing steps).

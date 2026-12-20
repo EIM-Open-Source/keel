@@ -1,11 +1,8 @@
-from pathlib import Path
 from types import SimpleNamespace as NS
 
-from business_agents.config import Settings
 from business_agents.orchestrator import Orchestrator
 from business_agents.review import AutoApprove
 
-SKILLS = Path(__file__).resolve().parents[1] / "skills"
 
 
 class FakeMessages:
@@ -35,11 +32,10 @@ class _Ctx:
         return False
 
 
-def test_orchestrator_delegates_to_specialist(tmp_path):
+def test_orchestrator_delegates_to_specialist(settings):
     messages = FakeMessages()
     messages.stream = lambda **kw: _Ctx(NS(stop_reason="end_turn", content=[NS(type="text", text="stage output")]))
     client = NS(beta=NS(messages=messages))
-    settings = Settings(skills_dir=SKILLS, runs_dir=tmp_path, context_dir=tmp_path)
     orch = Orchestrator(settings, reviewer=AutoApprove(), client=client)
 
     reply = orch.send("Write a blog post about onboarding")
@@ -50,4 +46,5 @@ def test_orchestrator_delegates_to_specialist(tmp_path):
     assert tool_result["type"] == "tool_result" and not tool_result["is_error"]
     assert "blog-agent finished" in tool_result["content"]
     assert messages.calls[0]["fallbacks"] == "default"
-    assert len(list((tmp_path / "blog-agent").iterdir())) == 1
+    runs = settings.store().list_runs()
+    assert len(runs) == 1 and runs[0].agent == "blog-agent" and runs[0].source == "chat"
